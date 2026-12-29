@@ -1,5 +1,6 @@
 import { open, type DB } from '@op-engineering/op-sqlite';
-import type { Lang, PageDoc } from '../shared/types';
+import type { Lang, Note, PageDoc, ReadingDirection } from '../shared/types';
+import { readNotePage, type NoteRow } from './notes';
 import type { LibraryConfig, ProjectManifest, StoredImage, StoredProject } from '../types/project';
 
 let database: DB | null = null;
@@ -111,31 +112,31 @@ export async function touchProject(id: string): Promise<void> {
   await getDb().execute('UPDATE projects SET last_opened_at = ? WHERE id = ?', [new Date().toISOString(), id]);
 }
 
-export async function insertProject(project: StoredProject): Promise<void> {
-  await getDb().execute(
-    `INSERT INTO projects
-      (id, name, storage_mode, source_file, imported_at, directory, manifest_json, config_json, library_json, warnings_json, last_opened_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      project.id,
-      project.name,
-      project.storageMode,
-      project.sourceFile,
-      project.importedAt,
-      project.directory,
-      json(project.manifest),
-      json(project.config),
-      json(project.library),
-      json(project.warnings),
-      project.importedAt,
-    ],
-  );
-}
-
-export async function insertImages(images: StoredImage[]): Promise<void> {
-  if (!images.length) return;
-  const db = getDb();
-  await db.transaction(async (tx) => {
+/** Publish a project and all its dependent rows together, or none of them. */
+export async function insertProject(
+  project: StoredProject,
+  images: StoredImage[],
+  docs: PageDoc[],
+): Promise<void> {
+  await getDb().transaction(async tx => {
+    await tx.execute(
+      `INSERT INTO projects
+        (id, name, storage_mode, source_file, imported_at, directory, manifest_json, config_json, library_json, warnings_json, last_opened_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        project.id,
+        project.name,
+        project.storageMode,
+        project.sourceFile,
+        project.importedAt,
+        project.directory,
+        json(project.manifest),
+        json(project.config),
+        json(project.library),
+        json(project.warnings),
+        project.importedAt,
+      ],
+    );
     for (const image of images) {
       await tx.execute(
         `INSERT OR REPLACE INTO images (project_id, volume, chapter, page_index, lang, name, local_path, size)
@@ -150,6 +151,12 @@ export async function insertImages(images: StoredImage[]): Promise<void> {
           image.localPath,
           image.size,
         ],
+      );
+    }
+    for (const doc of docs) {
+      await tx.execute(
+        `INSERT OR REPLACE INTO pages (project_id, volume, chapter, page_index, doc_json) VALUES (?, ?, ?, ?, ?)`,
+        [project.id, doc.volume, doc.chapter, doc.pageIndex, json(doc)],
       );
     }
   });
@@ -167,19 +174,6 @@ export async function getImages(projectId: string): Promise<StoredImage[]> {
     localPath: String(row.local_path),
     size: Number(row.size) || 0,
   }));
-}
-
-export async function insertPages(projectId: string, docs: PageDoc[]): Promise<void> {
-  if (!docs.length) return;
-  const db = getDb();
-  await db.transaction(async (tx) => {
-    for (const doc of docs) {
-      await tx.execute(
-        `INSERT OR REPLACE INTO pages (project_id, volume, chapter, page_index, doc_json) VALUES (?, ?, ?, ?, ?)`,
-        [projectId, doc.volume, doc.chapter, doc.pageIndex, json(doc)],
-      );
-    }
-  });
 }
 
 export async function getPageDocs(projectId: string, volume: string, chapter: string): Promise<Record<string, PageDoc>> {
@@ -206,46 +200,65 @@ export async function getPageDocs(projectId: string, volume: string, chapter: st
   return out;
 }
 
-export async function getNote(
+export async function getNotePage(
   projectId: string,
   volume: string,
   chapter: string,
   pageIndex: number,
-): Promise<string> {
-  const result = await getDb().execute(
-    'SELECT text FROM notes WHERE project_id = ? AND volume = ? AND chapter = ? AND page_index = ?',
-    [projectId, volume, chapter, pageIndex],
+  direction: ReadingDirection = 'rtl',
+  db: Pick<DB, 'execute'> = getDb(),
+): Promise<PageDoc> {
+  const result = await db.execute(
+    `WITH target AS (
+       SELECT id AS project_id, ? AS volume, ? AS chapter, ? AS page_index FROM projects WHERE id = ?
+     )
+     SELECT d.doc_json, n.text, n.updated_at FROM target
+     LEFT JOIN pages d USING (project_id, volume, chapter, page_index)
+     LEFT JOIN notes n USING (project_id, volume, chapter, page_index)`,
+    [volume, chapter, pageIndex, projectId],
   );
-  const row = (result.rows as unknown as { text?: string }[])[0];
-  return row?.text ?? '';
+  const row = (result.rows as unknown as NoteRow[])[0];
+  if (!row) throw new Error('Project no longer exists');
+  return readNotePage({ volume, chapter, pageIndex }, direction, row);
 }
 
-export async function saveNote(
+export async function savePageNotes(
+  projectId: string,
+  original: PageDoc,
+  notes: Note[],
+): Promise<PageDoc> {
+  const { volume, chapter, pageIndex, readingDirection } = original;
+  let saved: PageDoc;
+  await getDb().transaction(async tx => {
+    const current = await getNotePage(projectId, volume, chapter, pageIndex, readingDirection, tx);
+    if (json(current.notes) !== json(original.notes)) throw new Error('Notes changed while editing');
+    saved = { ...current, notes, updatedAt: new Date().toISOString() };
+    await tx.execute(
+      `INSERT INTO pages (project_id, volume, chapter, page_index, doc_json) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(project_id, volume, chapter, page_index) DO UPDATE SET doc_json = excluded.doc_json`,
+      [projectId, volume, chapter, pageIndex, json(saved)],
+    );
+    await tx.execute(
+      'DELETE FROM notes WHERE project_id = ? AND volume = ? AND chapter = ? AND page_index = ?',
+      [projectId, volume, chapter, pageIndex],
+    );
+  });
+  return saved!;
+}
+
+export async function getAnnotatedPages(
   projectId: string,
   volume: string,
   chapter: string,
-  pageIndex: number,
-  text: string,
-): Promise<void> {
-  await getDb().execute(
-    `INSERT INTO notes (project_id, volume, chapter, page_index, text, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(project_id, volume, chapter, page_index)
-     DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at`,
-    [projectId, volume, chapter, pageIndex, text, new Date().toISOString()],
-  );
-}
-
-export async function getAnnotatedPages(projectId: string): Promise<Set<string>> {
+): Promise<Set<number>> {
   const result = await getDb().execute(
-    "SELECT volume, chapter, page_index FROM notes WHERE project_id = ? AND text != ''",
-    [projectId],
+    `SELECT page_index FROM notes WHERE project_id = ? AND volume = ? AND chapter = ? AND text != ''
+     UNION
+     SELECT page_index FROM pages WHERE project_id = ? AND volume = ? AND chapter = ?
+       AND CASE WHEN json_valid(doc_json) THEN json_array_length(doc_json, '$.notes') > 0 ELSE 0 END`,
+    [projectId, volume, chapter, projectId, volume, chapter],
   );
-  const set = new Set<string>();
-  for (const row of result.rows as unknown as Record<string, unknown>[]) {
-    set.add(`${String(row.volume)}/${String(row.chapter)}/${Number(row.page_index)}`);
-  }
-  return set;
+  return new Set(result.rows.map(row => Number(row.page_index)));
 }
 
 export async function deleteProjectRecord(projectId: string): Promise<void> {
@@ -254,6 +267,7 @@ export async function deleteProjectRecord(projectId: string): Promise<void> {
     await tx.execute('DELETE FROM notes WHERE project_id = ?', [projectId]);
     await tx.execute('DELETE FROM pages WHERE project_id = ?', [projectId]);
     await tx.execute('DELETE FROM images WHERE project_id = ?', [projectId]);
+    await tx.execute('DELETE FROM settings WHERE key IN (?, ?)', [`progress:${projectId}`, `langOrder:${projectId}`]);
     await tx.execute('DELETE FROM projects WHERE id = ?', [projectId]);
   });
 }

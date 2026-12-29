@@ -19,7 +19,8 @@ import {
   setSetting,
   touchProject,
 } from './src/lib/db';
-import { parseDeepLink, type ReaderView } from './src/lib/deeplink';
+import { parseDeepLink } from './src/lib/deeplink';
+import type { ReadingProgress } from './src/lib/readingProgress';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LibraryScreen } from './src/screens/LibraryScreen';
 import { PagesScreen } from './src/screens/PagesScreen';
@@ -36,14 +37,7 @@ type RouteInput =
   | { name: 'home' }
   | { name: 'library'; projectId: string }
   | { name: 'pages'; projectId: string; volumeId: string; chapterId: string }
-  | {
-      name: 'reader';
-      projectId: string;
-      volumeId: string;
-      chapterId: string;
-      pageIndex: number;
-      view: ReaderView;
-    }
+  | ({ name: 'reader'; projectId: string } & ReadingProgress)
   | {
       name: 'panel';
       projectId: string;
@@ -58,6 +52,8 @@ type RouteInput =
       volumeId: string;
       chapterId: string;
       pageIndex: number;
+      panelId?: string;
+      noteId?: string;
     };
 
 type Route = RouteInput & { key: string };
@@ -73,6 +69,17 @@ export default function App() {
   const [stack, setStack] = useState<Route[]>([{ name: 'home', key: routeKey() }]);
   const projectsRef = useRef(projects);
   projectsRef.current = projects;
+  const route = stack[stack.length - 1];
+  // The reader under a detail or note route keeps the same page and panel.
+  const reader = stack.find(item => item.name === 'reader');
+  useEffect(() => {
+    if (!reader) return;
+    const { projectId, volumeId, chapterId, pageIndex, view, panelId, display } = reader;
+    setSetting(
+      `progress:${projectId}`,
+      JSON.stringify({ volumeId, chapterId, pageIndex, view, panelId, display }),
+    ).catch(() => undefined);
+  }, [reader]);
 
   const refresh = useCallback(async () => {
     const rows = await listProjects();
@@ -98,8 +105,8 @@ export default function App() {
     setStack(current => (current.length > 1 ? current.slice(0, -1) : current));
   }, []);
 
-  const push = useCallback((route: RouteInput) => {
-    setStack(current => [...current, { ...route, key: routeKey() }]);
+  const push = useCallback((next: RouteInput) => {
+    setStack(current => [...current, { ...next, key: routeKey() }]);
   }, []);
 
   const changeMode = useCallback((next: AppMode) => {
@@ -128,6 +135,7 @@ export default function App() {
     if (!volume || !chapter) return;
 
     const pages = chapter.pages.filter(page => !page.excluded);
+    if (!pages.length) return;
     const page = pages[Math.min(Math.max(link.pageIndex, 0), pages.length - 1)];
     const pageIndex = page?.index ?? 0;
 
@@ -149,6 +157,7 @@ export default function App() {
         chapterId: chapter.chapter,
         pageIndex,
         view: link.view,
+        panelId: link.panelId,
         key: routeKey(),
       },
     ];
@@ -213,7 +222,6 @@ export default function App() {
     );
   }
 
-  const route = stack[stack.length - 1];
   const project =
     'projectId' in route
       ? projects.find(item => item.id === route.projectId)
@@ -232,11 +240,24 @@ export default function App() {
           return { ...item, pageIndex, panelId };
         }
         if (index === current.length - 2 && item.name === 'reader') {
-          return { ...item, pageIndex };
+          return { ...item, pageIndex, panelId };
         }
         return item;
       }),
     );
+  };
+
+  const openNote = (pageIndex: number, panelId?: string | null, noteId?: string) => {
+    if (route.name !== 'reader' && route.name !== 'panel') return;
+    push({
+      name: 'note',
+      projectId: route.projectId,
+      volumeId: route.volumeId,
+      chapterId: route.chapterId,
+      pageIndex,
+      panelId: panelId ?? undefined,
+      noteId,
+    });
   };
 
   let content: React.ReactNode;
@@ -270,6 +291,11 @@ export default function App() {
         readOnly={readOnly}
         onModeChange={changeMode}
         onBack={pop}
+        onResume={position => {
+          const { volumeId, chapterId } = position;
+          push({ name: 'pages', projectId: project.id, volumeId, chapterId });
+          push({ name: 'reader', projectId: project.id, ...position });
+        }}
         onOpenChapter={(volumeId, chapterId) =>
           push({
             name: 'pages',
@@ -302,33 +328,27 @@ export default function App() {
   } else if (route.name === 'reader') {
     content = (
       <ReaderScreen
-        key={`${route.projectId}/${route.volumeId}/${route.chapterId}`}
+        key={route.key}
         project={project}
         volumeId={route.volumeId}
         chapterId={route.chapterId}
-        initialPageIndex={route.pageIndex}
+        pageIndex={route.pageIndex}
+        display={route.display}
+        panelId={route.panelId}
         view={route.view}
         readOnly={readOnly}
         onModeChange={changeMode}
-        onViewChange={view =>
+        onChange={change =>
           setStack(current =>
             current.map((item, index) =>
               index === current.length - 1 && item.name === 'reader'
-                ? { ...item, view }
+                ? { ...item, ...change }
                 : item,
             ),
           )
         }
         onBack={pop}
-        onOpenNote={pageIndex =>
-          push({
-            name: 'note',
-            projectId: project.id,
-            volumeId: route.volumeId,
-            chapterId: route.chapterId,
-            pageIndex,
-          })
-        }
+        onOpenNote={openNote}
         onOpenPanel={(pageIndex, panelId) =>
           push({
             name: 'panel',
@@ -339,21 +359,12 @@ export default function App() {
             panelId,
           })
         }
-        onPageChange={pageIndex => {
-          setStack(current =>
-            current.map((item, index) =>
-              index === current.length - 1 && item.name === 'reader'
-                ? { ...item, pageIndex }
-                : item,
-            ),
-          );
-        }}
       />
     );
   } else if (route.name === 'panel') {
     content = (
       <PanelDetailScreen
-        key={`${route.projectId}/${route.volumeId}/${route.chapterId}`}
+        key={route.key}
         project={project}
         volumeId={route.volumeId}
         chapterId={route.chapterId}
@@ -361,12 +372,16 @@ export default function App() {
         panelId={route.panelId}
         onBack={pop}
         onNavigate={updatePanelRoute}
+        onOpenNote={openNote}
       />
     );
   } else {
     content = (
       <NotesScreen
+        key={route.key}
         project={project}
+        panelId={route.panelId}
+        noteId={route.noteId}
         volumeId={route.volumeId}
         chapterId={route.chapterId}
         pageIndex={route.pageIndex}

@@ -3,12 +3,16 @@ import {
   Image,
   StyleSheet,
   View,
-  type ImageStyle,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import type { PanelRect } from '../shared/types';
+import {
+  DEFAULT_OFFSET,
+  type AlignOffset,
+  type PanelRect,
+} from '../shared/types';
 import { loadImageSize } from '../lib/imageSize';
+import { fitCrop, type Size } from '../lib/compareImage';
 
 /**
  * One page image, optionally cropped to a normalized panel rectangle.
@@ -21,23 +25,26 @@ export function PanelImage({
   uri,
   rect,
   style,
+  offset = DEFAULT_OFFSET,
+  opacity = 1,
+  renderOverlay,
 }: {
   uri: string;
   rect: PanelRect | null;
   style?: StyleProp<ViewStyle>;
+  offset?: AlignOffset;
+  opacity?: number;
+  renderOverlay?: (frame: Size) => React.ReactNode;
 }) {
-  const [box, setBox] = useState<{ width: number; height: number } | null>(
+  const [box, setBox] = useState<Size | null>(null);
+  const [intrinsic, setIntrinsic] = useState<(Size & { uri: string }) | null>(
     null,
   );
-  const [intrinsic, setIntrinsic] = useState<{
-    width: number;
-    height: number;
-  } | null>(null);
 
   useEffect(() => {
     let alive = true;
     loadImageSize(uri).then(size => {
-      if (alive) setIntrinsic(size);
+      if (alive) setIntrinsic(size && { ...size, uri });
     });
     return () => {
       alive = false;
@@ -45,35 +52,13 @@ export function PanelImage({
   }, [uri]);
 
   const crop =
-    rect && intrinsic && box && rect.w > 0 && rect.h > 0
-      ? (() => {
-          const scale = Math.min(
-            box.width / (rect.w * intrinsic.width),
-            box.height / (rect.h * intrinsic.height),
-          );
-          const imageWidth = intrinsic.width * scale;
-          const imageHeight = intrinsic.height * scale;
-          return {
-            width: imageWidth,
-            height: imageHeight,
-            left: (box.width - rect.w * imageWidth) / 2 - rect.x * imageWidth,
-            top: (box.height - rect.h * imageHeight) / 2 - rect.y * imageHeight,
-          };
-        })()
+    box && intrinsic?.uri === uri
+      ? fitCrop(box, intrinsic, rect, offset)
       : null;
-
-  const cropStyle: ImageStyle | null = crop
-    ? {
-        position: 'absolute',
-        left: crop.left,
-        top: crop.top,
-        width: crop.width,
-        height: crop.height,
-      }
-    : null;
 
   return (
     <View
+      pointerEvents="box-none"
       style={[styles.imageBox, style]}
       onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
@@ -86,20 +71,38 @@ export function PanelImage({
         );
       }}
     >
-      {cropStyle ? (
-        <Image source={{ uri }} style={cropStyle} fadeDuration={0} />
-      ) : (
+      {crop ? (
+        <View pointerEvents="box-none" style={[styles.viewport, crop.frame]}>
+          {opacity > 0 ? (
+            <Image
+              pointerEvents="none"
+              source={{ uri }}
+              style={[styles.image, crop.image, { opacity }]}
+              fadeDuration={0}
+            />
+          ) : null}
+          {renderOverlay?.(crop.frame)}
+        </View>
+      ) : opacity > 0 ? (
         <Image
+          pointerEvents="none"
           source={{ uri }}
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, { opacity }]}
           resizeMode="contain"
           fadeDuration={0}
         />
-      )}
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  imageBox: { flex: 1, width: '100%', overflow: 'hidden' },
+  imageBox: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewport: { overflow: 'hidden' },
+  image: { position: 'absolute' },
 });

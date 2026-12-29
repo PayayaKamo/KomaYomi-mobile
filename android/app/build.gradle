@@ -84,6 +84,16 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
 
     namespace "com.komayomimobile"
+    // Ninja on Windows can exceed MAX_PATH for React Native's generated C++ sources.
+    // Keep the CMake working directory short and separate for each checkout.
+    if (System.getProperty("os.name").startsWith("Windows")) {
+        def checkout = Integer.toHexString(rootDir.absolutePath.hashCode())
+        def staging = new File(gradle.gradleUserHomeDir, "ky-${checkout}")
+        if (staging.absolutePath.length() < file(".cxx").absolutePath.length()) {
+            externalNativeBuild.cmake.buildStagingDirectory = staging
+        }
+    }
+
     defaultConfig {
         applicationId "com.komayomimobile"
         minSdkVersion rootProject.ext.minSdkVersion

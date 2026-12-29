@@ -81,3 +81,16 @@ yarn-error.log
 pnpm-lock.yaml
 pnpm-workspace.yaml
 
+# HarmonyOS NEXT
+oh_modules/
+.hvigor/
+*.hap
+*.app
+*.p12
+*.p7b
+*.cer
+*.csr
+*.jks
+.preview/
+/harmony/entry/src/main/ets/generated/
+

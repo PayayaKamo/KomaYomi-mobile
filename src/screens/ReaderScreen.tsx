@@ -14,7 +14,7 @@ import {
 import type { PageDoc, StoredProject } from '../types/project';
 import { t } from '../i18n';
 import { getPageDocs } from '../lib/db';
-import { ComparePage, type CompareMode } from '../components/ComparePage';
+import { ComparePage } from '../components/ComparePage';
 import { OriginalPage } from '../components/OriginalPage';
 import { ZoomPanView } from '../components/ZoomPanView';
 import {
@@ -36,6 +36,7 @@ import {
 import { applyGroupOrder, sortReadingOrder } from '../shared/panelOrder';
 import { stepPanelTarget } from '../lib/panelNavigation';
 import type { ReaderView } from '../lib/deeplink';
+import type { ReaderDisplay, ReadingProgress } from '../lib/readingProgress';
 
 type Scope = 'page' | 'panel';
 
@@ -43,28 +44,30 @@ export function ReaderScreen({
   project,
   volumeId,
   chapterId,
-  initialPageIndex,
+  pageIndex: activePageIndex,
+  display = {},
+  panelId,
   view,
   readOnly,
   onModeChange,
-  onViewChange,
+  onChange,
   onBack,
   onOpenNote,
   onOpenPanel,
-  onPageChange,
 }: {
   project: StoredProject;
   volumeId: string;
   chapterId: string;
-  initialPageIndex: number;
+  pageIndex: number;
+  display?: ReaderDisplay;
+  panelId?: string | null;
   view: ReaderView;
   readOnly: boolean;
   onModeChange: (mode: 'edit' | 'read') => void;
-  onViewChange: (view: ReaderView) => void;
+  onChange: (change: Partial<Pick<ReadingProgress, 'pageIndex' | 'view' | 'panelId' | 'display'>>) => void;
   onBack: () => void;
-  onOpenNote: (pageIndex: number) => void;
+  onOpenNote: (pageIndex: number, panelId?: string | null, noteId?: string) => void;
   onOpenPanel: (pageIndex: number, panelId: string) => void;
-  onPageChange: (pageIndex: number) => void;
 }) {
   const volume = project.library.volumes.find(item => item.id === volumeId);
   const chapter = volume?.chapters.find(item => item.chapter === chapterId);
@@ -87,25 +90,21 @@ export function ReaderScreen({
     return preferred;
   }, [pages, project.library.langOrder, project.library.languages]);
 
-  const initialPosition = useMemo(() => {
-    const found = pages.findIndex(page => page.index === initialPageIndex);
+  const current = useMemo(() => {
+    const found = pages.findIndex(page => page.index === activePageIndex);
     return found >= 0 ? found : 0;
-  }, [pages, initialPageIndex]);
+  }, [pages, activePageIndex]);
 
-  const [mode, setMode] = useState<CompareMode>('split');
-  const [scope, setScope] = useState<Scope>('page');
-  const [panelIndex, setPanelIndex] = useState(0);
-  const [maskEnabled, setMaskEnabled] = useState(false);
-  const [masked, setMasked] = useState<Record<string, boolean>>({});
-  const [current, setCurrent] = useState(initialPosition);
+  const { mode = 'split', maskEnabled = false, hidden = languages.slice(1), focusLang } = display;
+  const masked: Record<string, boolean> = Object.fromEntries(hidden.map(lang => [lang, true]));
+  const updateDisplay = (change: ReaderDisplay) => onChange({ display: { ...display, ...change } });
   const [zoomed, setZoomed] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(true);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [area, setArea] = useState({ width: 0, height: 0 });
   const [docs, setDocs] = useState<Record<string, PageDoc>>({});
   const listRef = useRef<FlatList<PageEntry>>(null);
-  const currentRef = useRef(initialPosition);
-  const programmaticScroll = useRef(false);
+  const currentRef = useRef(current);
 
   currentRef.current = current;
 
@@ -125,24 +124,10 @@ export function ReaderScreen({
   };
 
   const orderedPanels = currentPage ? panelsOf(currentPage.index) : [];
-  const activePanel =
-    orderedPanels.length > 0
-      ? orderedPanels[Math.min(panelIndex, orderedPanels.length - 1)]
-      : null;
-
-  const languageKey = languages.join('|');
-
-  useEffect(() => {
-    setMasked(() => {
-      const next: Record<string, boolean> = {};
-      languages.forEach((lang, index) => {
-        next[lang] = index > 0;
-      });
-      return next;
-    });
-    // Reset masks only when the chapter's language set changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [languageKey]);
+  const selected = orderedPanels.findIndex(panel => panel.id === panelId);
+  const scope: Scope = selected < 0 ? 'page' : 'panel';
+  const panelIndex = Math.max(0, selected);
+  const activePanel = orderedPanels[panelIndex];
 
   useEffect(() => {
     let alive = true;
@@ -156,78 +141,49 @@ export function ReaderScreen({
     };
   }, [project.id, volumeId, chapterId]);
 
-  useEffect(() => {
-    setPanelIndex(index =>
-      Math.min(index, Math.max(orderedPanels.length - 1, 0)),
-    );
-  }, [orderedPanels.length]);
-
   const toggleMask = (lang: string) => {
-    setMasked(previous => ({ ...previous, [lang]: !previous[lang] }));
-    if (!maskEnabled) setMaskEnabled(true);
+    const next = new Set(maskEnabled ? hidden : []);
+    if (next.has(lang)) next.delete(lang);
+    else next.add(lang);
+    updateDisplay({ maskEnabled: true, hidden: [...next] });
   };
 
-  const scrollToPage = (pageIndex: number) => {
-    const position = pages.findIndex(page => page.index === pageIndex);
-    if (position < 0) return;
-    programmaticScroll.current = true;
-    setCurrent(position);
-    currentRef.current = position;
-    onPageChange(pageIndex);
-    listRef.current?.scrollToIndex({ index: position, animated: true });
+  const panelTarget = (delta: number) => {
+    if (!currentPage) return null;
+    if (scope === 'page' && orderedPanels.length) {
+      return {
+        pageIndex: currentPage.index,
+        panelIndex: delta > 0 ? 0 : orderedPanels.length - 1,
+      };
+    }
+    return stepPanelTarget(pages, panelsOf, currentPage.index, panelIndex, delta);
   };
 
   const stepPanel = (delta: number) => {
-    if (!currentPage || !orderedPanels.length) return;
-    if (scope === 'page') {
-      setScope('panel');
-      setPanelIndex(delta > 0 ? 0 : orderedPanels.length - 1);
-      setZoomed(false);
-      return;
-    }
-    const target = stepPanelTarget(
-      pages,
-      panelsOf,
-      currentPage.index,
-      panelIndex,
-      delta,
-    );
+    const target = panelTarget(delta);
     if (!target) return;
-    setScope('panel');
-    setPanelIndex(target.panelIndex);
+    const panel = panelsOf(target.pageIndex)[target.panelIndex];
+    if (!panel) return;
     setZoomed(false);
-    if (target.pageIndex !== currentPage.index) scrollToPage(target.pageIndex);
+    onChange({ pageIndex: target.pageIndex, panelId: panel.id });
+    if (target.pageIndex !== currentPage.index) {
+      const position = pages.findIndex(page => page.index === target.pageIndex);
+      currentRef.current = position;
+      listRef.current?.scrollToIndex({ index: position, animated: true });
+    }
   };
-
-  const panelTarget = (delta: number) =>
-    currentPage && scope === 'panel' && orderedPanels.length
-      ? stepPanelTarget(
-          pages,
-          panelsOf,
-          currentPage.index,
-          panelIndex,
-          delta,
-        )
-      : currentPage && orderedPanels.length
-        ? ({ pageIndex: currentPage.index, panelIndex: 0 } as const)
-        : null;
 
   const canStep = (delta: number) => Boolean(panelTarget(delta));
 
   const handleScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!area.width) return;
-    if (programmaticScroll.current) {
-      programmaticScroll.current = false;
-      return;
-    }
     const position = Math.round(event.nativeEvent.contentOffset.x / area.width);
-    if (position !== currentRef.current) {
-      const target = pages[position];
+    const target = pages[position];
+    if (target && position !== currentRef.current) {
       currentRef.current = position;
-      setCurrent(position);
-      setPanelIndex(0);
       setZoomed(false);
-      if (target) onPageChange(target.index);
+      const nextPanel = view === 'compare' && scope === 'panel' ? panelsOf(target.index)[0] : undefined;
+      onChange({ pageIndex: target.index, panelId: nextPanel?.id });
     }
   };
 
@@ -268,7 +224,7 @@ export function ReaderScreen({
           right={
             <View style={styles.headerActions}>
               <Pressable
-                onPress={() => onOpenNote(page.index)}
+                onPress={() => onOpenNote(page.index, view === 'compare' && scope === 'panel' ? activePanel.id : undefined)}
                 hitSlop={8}
                 style={styles.noteButton}
                 accessibilityRole="button"
@@ -309,7 +265,7 @@ export function ReaderScreen({
             pagingEnabled
             showsHorizontalScrollIndicator={false}
             keyExtractor={item => String(item.index)}
-            initialScrollIndex={initialPosition}
+            initialScrollIndex={current}
             getItemLayout={(_, index) => ({
               length: area.width,
               offset: area.width * index,
@@ -322,6 +278,8 @@ export function ReaderScreen({
                 <View style={pageStyle}>
                   <OriginalPage
                     page={item}
+                    focusLang={focusLang && languages.includes(focusLang) ? focusLang : languages[0]}
+                    onFocusLang={lang => updateDisplay({ focusLang: lang })}
                     languages={languages}
                     maskEnabled={maskEnabled}
                     masked={masked}
@@ -354,6 +312,10 @@ export function ReaderScreen({
                       maskEnabled={maskEnabled}
                       masked={masked}
                       offsets={docs[String(item.index)]?.offsets ?? {}}
+                      doc={docs[String(item.index)]}
+                      noteTypes={project.config.noteTypes}
+                      panelId={item.index === currentPage.index && scope === 'panel' ? activePanel.id : undefined}
+                      onOpenNote={(owner, noteId) => onOpenNote(item.index, owner, noteId)}
                       panel={
                         item.index === currentPage?.index
                           ? scope === 'panel'
@@ -394,8 +356,7 @@ export function ReaderScreen({
             onPress={() => {
               if (!currentPage || !orderedPanels.length) return;
               if (scope === 'page') {
-                setScope('panel');
-                setPanelIndex(0);
+                stepPanel(1);
               } else {
                 openPanel(currentPage.index);
               }
@@ -468,7 +429,7 @@ export function ReaderScreen({
                 <Text style={styles.settingLabel}>{t('reader.view')}</Text>
                 <Segmented
                   value={view}
-                  onChange={onViewChange}
+                  onChange={next => onChange({ view: next })}
                   options={[
                     { value: 'compare', label: t('reader.viewCompare') },
                     { value: 'original', label: t('reader.viewOriginal') },
@@ -484,7 +445,7 @@ export function ReaderScreen({
                     </Text>
                     <Segmented
                       value={mode}
-                      onChange={setMode}
+                      onChange={next => updateDisplay({ mode: next })}
                       options={[
                         { value: 'split', label: t('reader.modeSplit') },
                         { value: 'overlay', label: t('reader.modeOverlay') },
@@ -497,9 +458,10 @@ export function ReaderScreen({
                     </Text>
                     <Segmented
                       value={scope}
-                      onChange={next => {
-                        setScope(next);
-                        setPanelIndex(0);
+                      onChange={(next: Scope) => {
+                        if (next === scope) return;
+                        setZoomed(false);
+                        onChange({ panelId: next === 'panel' ? activePanel?.id : null });
                       }}
                       options={[
                         { value: 'page', label: t('reader.scopePage') },
@@ -514,7 +476,7 @@ export function ReaderScreen({
                 <Text style={styles.settingLabel}>{t('reader.mask')}</Text>
                 <Switch
                   value={maskEnabled}
-                  onValueChange={setMaskEnabled}
+                  onValueChange={enabled => updateDisplay({ maskEnabled: enabled })}
                   trackColor={{ false: colors.border, true: colors.accentSoft }}
                   thumbColor={maskEnabled ? colors.accent : colors.textMuted}
                 />

@@ -10,13 +10,14 @@ import {
 import type { PageDoc, StoredProject } from '../types/project';
 import type { Panel, ReadingDirection } from '../shared/types';
 import { langShort } from '../shared/types';
-import { sortReadingOrder } from '../shared/panelOrder';
+import { applyGroupOrder, sortReadingOrder } from '../shared/panelOrder';
 import { t } from '../i18n';
 import { getPageDocs } from '../lib/db';
 import { fileUri } from '../lib/files';
+import { notesInScope } from '../lib/notes';
 import { stepPanelTarget } from '../lib/panelNavigation';
-import { PanelImage } from '../components/PanelImage';
-import { EmptyState, Header, Screen } from '../components/ui';
+import { CompareImage } from '../components/ComparePage';
+import { Chip, EmptyState, Header, Screen } from '../components/ui';
 import { colors, radius, spacing } from '../theme';
 
 /**
@@ -32,6 +33,7 @@ export function PanelDetailScreen({
   panelId,
   onBack,
   onNavigate,
+  onOpenNote,
 }: {
   project: StoredProject;
   volumeId: string;
@@ -40,6 +42,7 @@ export function PanelDetailScreen({
   panelId: string | null;
   onBack: () => void;
   onNavigate: (pageIndex: number, panelId: string | null) => void;
+  onOpenNote: (pageIndex: number, panelId: string | null, noteId?: string) => void;
 }) {
   const volume = project.library.volumes.find(item => item.id === volumeId);
   const chapter = volume?.chapters.find(item => item.chapter === chapterId);
@@ -73,7 +76,10 @@ export function PanelDetailScreen({
   const panelsOf = useCallback(
     (index: number): Panel[] => {
       const doc = docs[String(index)];
-      return sortReadingOrder(doc?.panels ?? [], directionOf(doc), p => p.rect);
+      return applyGroupOrder(
+        sortReadingOrder(doc?.panels ?? [], directionOf(doc), p => p.rect),
+        doc?.groups,
+      );
     },
     [docs, directionOf],
   );
@@ -144,8 +150,11 @@ export function PanelDetailScreen({
 
   const pagePosition =
     pages.findIndex(item => item.index === currentPage.index) + 1;
-  const pageEntry = pages.find(item => item.index === currentPage.index)!;
   const paneHeight = Math.max(220, Math.round(windowHeight * 0.4));
+  const doc = docs[String(currentPage.index)];
+  const panelNotes = activePanel
+    ? notesInScope(doc?.notes ?? [], activePanel.id).filter(note => typeof note.text === 'string')
+    : [];
 
   return (
     <Screen>
@@ -156,6 +165,13 @@ export function PanelDetailScreen({
           total: pages.length,
         })}
         onBack={onBack}
+        right={activePanel ? (
+          <Chip
+            label={t('notes.count', { count: panelNotes.length })}
+            active={panelNotes.length > 0}
+            onPress={() => onOpenNote(currentPage.index, activePanel.id)}
+          />
+        ) : null}
       />
 
       {activePanel ? (
@@ -172,14 +188,20 @@ export function PanelDetailScreen({
             </Text>
           </View>
           {languages.map(lang => {
-            const file = pageEntry.files[lang];
+            const file = currentPage.files[lang];
             return (
               <View key={lang} style={styles.pane}>
                 <View style={[styles.imageBox, { height: paneHeight }]}>
                   {file ? (
-                    <PanelImage
+                    <CompareImage
                       uri={fileUri(file)}
-                      rect={activePanel.rect}
+                      panel={activePanel.rect}
+                      panelId={activePanel.id}
+                      lang={lang}
+                      doc={doc}
+                      offsets={doc?.offsets ?? {}}
+                      noteTypes={project.config.noteTypes}
+                      onOpenNote={(scope, noteId) => onOpenNote(currentPage.index, scope, noteId)}
                       style={styles.image}
                     />
                   ) : (
@@ -196,6 +218,18 @@ export function PanelDetailScreen({
               </View>
             );
           })}
+          {panelNotes.map(note => (
+            <Pressable
+              key={note.id}
+              accessibilityRole="button"
+              style={styles.note}
+              onPress={() => onOpenNote(currentPage.index, activePanel.id, note.id)}
+            >
+              <Text style={styles.noteText} numberOfLines={4}>
+                {note.text || t('reader.notes')}
+              </Text>
+            </Pressable>
+          ))}
         </ScrollView>
       ) : (
         <EmptyState title={t('detail.noPanels')} />
@@ -228,10 +262,10 @@ export function PanelDetailScreen({
         <View style={styles.footerRow}>
           <Pressable
             onPress={() => goPanel(-1)}
-            disabled={!activePanel || !previousTarget}
+            disabled={!previousTarget}
             style={[
               styles.navButton,
-              (!activePanel || !previousTarget) && styles.navDisabled,
+              !previousTarget && styles.navDisabled,
             ]}
             accessibilityRole="button"
           >
@@ -239,10 +273,10 @@ export function PanelDetailScreen({
           </Pressable>
           <Pressable
             onPress={() => goPanel(1)}
-            disabled={!activePanel || !nextTarget}
+            disabled={!nextTarget}
             style={[
               styles.navButton,
-              (!activePanel || !nextTarget) && styles.navDisabled,
+              !nextTarget && styles.navDisabled,
             ]}
             accessibilityRole="button"
           >
@@ -262,6 +296,12 @@ const styles = StyleSheet.create({
   },
   positionRow: { alignItems: 'center' },
   position: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
+  note: {
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+  noteText: { color: colors.text, fontSize: 14, lineHeight: 21 },
   pane: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,

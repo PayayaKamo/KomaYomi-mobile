@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "android": "react-native run-android",
+    "harmony:build": "cd harmony && ohpm install && hvigorw assembleHap --mode module -p product=default -p module=entry@default -p buildMode=debug",
     "ios": "react-native run-ios",
     "lint": "eslint .",
     "start": "react-native start",

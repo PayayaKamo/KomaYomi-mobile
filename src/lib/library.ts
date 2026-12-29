@@ -62,6 +62,8 @@ export function buildLibrary(
 
   const volumeIds = [...new Set([...manifestVolumes.keys(), ...imagesByVolume.keys()])].sort(naturalCompare);
   const volumes: VolumeEntry[] = [];
+  // The manifest can declare sparse chapters independently of the actual images.
+  let remainingPageSlots = 100_000;
 
   for (const volumeId of volumeIds) {
     const inventoryVolume = manifestVolumes.get(volumeId);
@@ -94,10 +96,16 @@ export function buildLibrary(
       const chapterOverride = override.chapters?.[chapterId] ?? {};
       const chapterImages = imagesOfVolume.filter((image) => image.chapter === chapterId);
       const declaredPages = inventoryVolume?.chapters?.find((item) => item.chapter === chapterId)?.pages ?? 0;
+      if (!Number.isSafeInteger(declaredPages) || declaredPages < 0) {
+        throw new Error('Invalid chapter page count.');
+      }
       const maxPage = Math.max(
         declaredPages - 1,
         chapterImages.reduce((max, image) => Math.max(max, image.pageIndex), -1),
       );
+      remainingPageSlots -= maxPage + 1;
+      if (remainingPageSlots < 0) throw new Error('Project exceeds 100,000 pages.');
+      const chapterLangs = new Set(chapterImages.map(image => image.lang));
       const pages: PageEntry[] = [];
       for (let index = 0; index <= maxPage; index += 1) {
         const files: Partial<Record<Lang, string>> = {};
@@ -106,7 +114,7 @@ export function buildLibrary(
         for (const lang of languages) {
           const record = imageMap.get(`${volumeId}/${chapterId}/${index}/${lang}`);
           if (!record) {
-            if (chapterImages.some((image) => image.lang === lang)) {
+            if (chapterLangs.has(lang)) {
               warnings.push(`Page ${index + 1} has no image for language "${lang}".`);
             }
             continue;
@@ -117,12 +125,11 @@ export function buildLibrary(
         pages.push({ index, files, filenames, warnings, annotated: false });
       }
       const excluded = new Set(chapterOverride.excluded ?? []);
-      const ordered = chapterOverride.order?.length
+      const order = new Set(chapterOverride.order ?? []);
+      const ordered = order.size
         ? [
-            ...chapterOverride.order
-              .map((index) => pages.find((page) => page.index === index))
-              .filter((page): page is PageEntry => Boolean(page)),
-            ...pages.filter((page) => !chapterOverride.order!.includes(page.index)),
+            ...[...order].filter(index => Number.isInteger(index) && !!pages[index]).map(index => pages[index]),
+            ...pages.filter(page => !order.has(page.index)),
           ]
         : pages;
       return {

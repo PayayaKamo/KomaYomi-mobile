@@ -1,17 +1,19 @@
 {
-  "syncedFrom": "C:\\Users\\zhouy\\Desktop\\manga-memo-peoject\\KomaYomi\\shared",
+  "syncedFrom": "../KomaYomi/shared",
   "files": [
     "types.ts",
     "format.ts",
     "migrations.ts",
     "markdown.ts",
-    "panelOrder.ts"
+    "panelOrder.ts",
+    "noteAnchors.ts"
   ],
   "checksums": {
-    "types.ts": "15612 chars",
-    "format.ts": "24017 chars",
-    "migrations.ts": "5624 chars",
-    "markdown.ts": "8637 chars",
-    "panelOrder.ts": "4664 chars"
+    "types.ts": "18605 chars",
+    "format.ts": "25147 chars",
+    "migrations.ts": "7733 chars",
+    "markdown.ts": "8899 chars",
+    "panelOrder.ts": "4787 chars",
+    "noteAnchors.ts": "4446 chars"
   }
 }

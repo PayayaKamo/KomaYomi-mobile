@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Dimensions, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PageEntry, StoredProject } from '../types/project';
 import { t } from '../i18n';
 import { fileUri } from '../lib/files';
@@ -25,11 +26,11 @@ export function PagesScreen({
 }) {
   const volume = project.library.volumes.find((item) => item.id === volumeId);
   const chapter = volume?.chapters.find((item) => item.chapter === chapterId);
-  const [annotated, setAnnotated] = useState<Set<string>>(new Set());
+  const [annotated, setAnnotated] = useState<Set<number>>(new Set());
 
   useEffect(() => {
     let alive = true;
-    getAnnotatedPages(project.id)
+    getAnnotatedPages(project.id, volumeId, chapterId)
       .then((set) => {
         if (alive) setAnnotated(set);
       })
@@ -37,10 +38,12 @@ export function PagesScreen({
     return () => {
       alive = false;
     };
-  }, [project.id]);
+  }, [project.id, volumeId, chapterId]);
 
   const pages = useMemo(() => chapter?.pages.filter((page) => !page.excluded) ?? [], [chapter]);
-  const width = (Dimensions.get('window').width - spacing.lg * 2 - GAP * (COLUMNS - 1)) / COLUMNS;
+  const { width: windowWidth } = useWindowDimensions();
+  const { left, right } = useSafeAreaInsets();
+  const width = (windowWidth - left - right - spacing.lg * 2 - GAP * (COLUMNS - 1)) / COLUMNS;
 
   return (
     <Screen>
@@ -57,11 +60,12 @@ export function PagesScreen({
         contentContainerStyle={styles.content}
         columnWrapperStyle={styles.row}
         ListEmptyComponent={<Text style={styles.empty}>{t('pages.empty')}</Text>}
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <PageThumb
             page={item}
+            position={index + 1}
             width={width}
-            annotated={annotated.has(`${volumeId}/${chapterId}/${item.index}`)}
+            annotated={annotated.has(item.index)}
             onPress={() => onOpenPage(item.index)}
           />
         )}
@@ -72,18 +76,25 @@ export function PagesScreen({
 
 function PageThumb({
   page,
+  position,
   width,
   annotated,
   onPress,
 }: {
   page: PageEntry;
+  position: number;
   width: number;
   annotated: boolean;
   onPress: () => void;
 }) {
   const file = Object.values(page.files)[0];
+  const label = t('pages.page', { number: position });
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [{ width }, pressed && styles.pressed]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={annotated ? label + ' · ' + t('pages.notes') : label}
+      onPress={onPress}
+      style={({ pressed }) => [{ width }, pressed && styles.pressed]}>
       <View style={[styles.thumbFrame, { width, height: width * 1.4 }]}>
         {file ? (
           <Image source={{ uri: fileUri(file) }} style={styles.thumb} resizeMode="cover" />
@@ -92,7 +103,7 @@ function PageThumb({
         )}
         {annotated ? <View style={styles.noteDot} /> : null}
       </View>
-      <Text style={styles.thumbLabel}>{t('pages.page', { number: page.index + 1 })}</Text>
+      <Text style={styles.thumbLabel}>{label}</Text>
     </Pressable>
   );
 }

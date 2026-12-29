@@ -10,6 +10,8 @@ import { colors, radius, spacing } from '../theme';
 type Props = {
   page: PageEntry;
   languages: Lang[];
+  focusLang: Lang;
+  onFocusLang: (lang: Lang) => void;
   maskEnabled: boolean;
   masked: Record<string, boolean>;
   width: number;
@@ -30,6 +32,8 @@ type Props = {
 export function OriginalPage({
   page,
   languages,
+  focusLang,
+  onFocusLang,
   maskEnabled,
   masked,
   width,
@@ -39,14 +43,9 @@ export function OriginalPage({
   missingLabel,
 }: Props) {
   const columns = width >= 700 ? 2 : 1;
-  const [focusLang, setFocusLang] = useState<Lang>(languages[0] ?? 'ja');
   const [zoomed, setZoomed] = useState<Record<string, boolean>>({});
   const [scales, setScales] = useState<Record<string, number>>({});
   const [resetNonce, setResetNonce] = useState(0);
-
-  useEffect(() => {
-    if (!languages.includes(focusLang)) setFocusLang(languages[0] ?? 'ja');
-  }, [languages, focusLang]);
 
   // Turning the page starts with the full page in view again.
   useEffect(() => {
@@ -73,7 +72,7 @@ export function OriginalPage({
             return (
               <Pressable
                 key={lang}
-                onPress={() => setFocusLang(lang)}
+                onPress={() => onFocusLang(lang)}
                 style={[styles.tab, active && styles.tabActive]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}

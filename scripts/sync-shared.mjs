@@ -7,14 +7,14 @@
  * Usage: node scripts/sync-shared.mjs [path-to-KomaYomi-checkout]
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRoot = resolve(process.argv[2] ?? join(root, '..', 'KomaYomi', 'shared'));
 const targetRoot = join(root, 'src', 'shared');
 
-const FILES = ['types.ts', 'format.ts', 'migrations.ts', 'markdown.ts', 'panelOrder.ts'];
+const FILES = ['types.ts', 'format.ts', 'migrations.ts', 'markdown.ts', 'panelOrder.ts', 'noteAnchors.ts'];
 
 if (!existsSync(sourceRoot)) {
   console.error(`Shared source not found: ${sourceRoot}`);
@@ -38,7 +38,7 @@ for (const name of FILES) {
 
 writeFileSync(
   join(targetRoot, 'SOURCE.json'),
-  `${JSON.stringify({ syncedFrom: sourceRoot, files: FILES, checksums }, null, 2)}\n`,
+  `${JSON.stringify({ syncedFrom: relative(root, sourceRoot).replaceAll('\\', '/'), files: FILES, checksums }, null, 2)}\n`,
   'utf8',
 );
 console.log(`Done. Shared logic synced from ${sourceRoot}`);

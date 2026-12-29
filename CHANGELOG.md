@@ -3,6 +3,24 @@
 All notable changes to KomaYomi Mobile are documented here. The version comes from `version` in
 `package.json`; release notes for the matching GitHub tag are generated from `.github/release-notes.md`.
 
+## Unreleased
+
+### Added
+
+- Android and iOS can resume each project at the last page and panel, including the view,
+  comparison layout, language selection and masks.
+- Read and edit multiple page and panel notes with categories, tags, search and language-specific
+  pins. Existing mobile notes are retained alongside imported notes and migrate on first save.
+- Native HarmonyOS NEXT reader for packaged projects, with a local library, multilingual pages,
+  panel navigation, zoom, progress and read-only notes.
+
+### Fixed
+
+- Imports use the desktop migration chain through manifest v2 and page v4, reject newer formats,
+  share repeated image assets and save each project in a single SQLite transaction.
+- Panel crops respect per-panel offsets and clip adjacent artwork. Page numbers in the grid
+  follow the configured order and exclusions.
+
 ## [0.2.2] - 2026-11-17
 
 ### Added

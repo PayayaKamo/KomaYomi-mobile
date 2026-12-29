@@ -2,12 +2,13 @@ import { strFromU8, unzipSync } from 'fflate';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 import { pick, keepLocalCopy, pickDirectory, types } from '@react-native-documents/picker';
 import type { PageDoc } from '../shared/types';
-import { migrateManifestV0, migratePageV0 } from '../shared/migrations';
+import { findArchiveEntry, normalizeConfig, normalizeManifest, parsePageDoc } from './projectFormat';
 import type { LibraryConfig, ManifestImage, ProjectManifest, StoredImage } from '../types/project';
 import { buildLibrary } from './library';
 import { base64ToBytes, bytesToBase64 } from './base64';
 import { copyImageDirectory, fileUri, projectDirectory, ensureDir, archiveScratchDirectory, removeDirectory, extractArchive, writeBase64File } from './files';
-import { insertImages, insertPages, insertProject } from './db';
+import type { CopiedFile } from './files';
+import { insertProject } from './db';
 
 export type ImportPhase = 'reading' | 'extracting' | 'images' | 'saving';
 
@@ -33,35 +34,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const normalizePath = (value: string) => value.replace(/\\/g, '/').replace(/^\.?\//, '').toLowerCase();
 
-const baseName = (value: string) => value.replace(/\\/g, '/').split('/').pop() ?? value;
-
-const stripScheme = (value: string) => value.replace(/^file:\/\//, '');
+const localFilePath = (uri: string) => decodeURIComponent(uri.replace(/^file:\/\//, ''));
 
 const makeId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-
-function normalizeManifest(raw: unknown): ProjectManifest {
-  if (!isRecord(raw)) throw new Error('manifest.json is missing or not a JSON object.');
-  const version = Number(raw.schemaVersion) || 0;
-  const base = version < 1 ? migrateManifestV0(raw) : raw;
-  if (!isRecord(base.inventory)) {
-    throw new Error('manifest.json has no inventory. This file is not a KomaYomi project.');
-  }
-  const manifest = base as unknown as ProjectManifest;
-  manifest.storageMode = manifest.storageMode === 'packaged' ? 'packaged' : 'reference';
-  manifest.schemaVersion = 1;
-  manifest.inventory.images = Array.isArray(manifest.inventory.images) ? manifest.inventory.images : [];
-  manifest.inventory.volumes = Array.isArray(manifest.inventory.volumes) ? manifest.inventory.volumes : [];
-  manifest.language = isRecord(manifest.language) ? manifest.language : { volumes: {}, resolved: {} };
-  for (const image of manifest.inventory.images) {
-    image.volume = String(image.volume ?? '');
-    image.chapter = String(image.chapter ?? '');
-    image.pageIndex = Number(image.pageIndex) || 0;
-    image.lang = String(image.lang ?? 'ja');
-    image.name = String(image.name ?? '');
-    if (image.path) image.path = normalizePath(String(image.path));
-  }
-  return manifest;
-}
+const REFERENCE_HINT = 'This is a reference project. Pick its image folder to attach the original pages.';
 
 /**
  * Unpacked archive access. Android extracts the zip natively, so only the small JSON
@@ -108,6 +84,7 @@ async function openArchive(archivePath: string, scratch: string): Promise<Archiv
   try {
     entries = await extractArchive(archivePath, scratch);
   } catch (error) {
+    await removeDirectory(scratch);
     throw archiveError(error);
   }
   if (!entries) return openArchiveInMemory(archivePath);
@@ -127,48 +104,27 @@ async function openArchive(archivePath: string, scratch: string): Promise<Archiv
 async function readConfig(contents: ArchiveContents): Promise<LibraryConfig> {
   const key = contents.names.find((name) => name === 'config/library.json' || name.endsWith('/config/library.json'));
   if (!key) return {};
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(await contents.text(key));
-    if (isRecord(parsed) && isRecord(parsed.data)) return parsed.data as LibraryConfig;
-    return isRecord(parsed) ? (parsed as LibraryConfig) : {};
+    parsed = JSON.parse(await contents.text(key));
   } catch {
     return {};
   }
+  return normalizeConfig(parsed);
 }
 
-async function readPageDocs(contents: ArchiveContents, warnings: string[]): Promise<PageDoc[]> {
-  const entries = contents.names.filter((name) => name.includes('pages/') && name.endsWith('.json'));
+async function readPageDocs(contents: ArchiveContents, config: LibraryConfig, warnings: string[]): Promise<PageDoc[]> {
   const docs: PageDoc[] = [];
-  for (const name of entries) {
-    const rel = name.slice(name.indexOf('pages/') + 'pages/'.length, -'.json'.length);
-    const parts = rel.split('/');
-    const pageIndex = Number(parts[parts.length - 1]);
-    if (!Number.isFinite(pageIndex)) {
-      warnings.push(`Skipped a page file with an invalid index: ${name}`);
-      continue;
-    }
-    try {
-      const parsed = JSON.parse(await contents.text(name)) as Record<string, unknown>;
-      const normalized = Number(parsed.schemaVersion) >= 1 ? parsed : migratePageV0(parsed);
-      const doc = normalized as unknown as PageDoc;
-      doc.schemaVersion = 1;
-      doc.volume = doc.volume || parts.slice(0, -2).join('/');
-      doc.chapter = doc.chapter || (parts.length >= 2 ? parts[parts.length - 2] : '');
-      doc.pageIndex = pageIndex;
-      doc.panels = Array.isArray(doc.panels) ? doc.panels : [];
-      doc.notes = Array.isArray(doc.notes) ? doc.notes : [];
-      doc.offsets = isRecord(doc.offsets) ? doc.offsets : {};
-      doc.panelOffsets = isRecord(doc.panelOffsets) ? doc.panelOffsets : {};
-      doc.readingDirection = doc.readingDirection ?? 'rtl';
-      docs.push(doc);
-    } catch {
-      warnings.push(`Skipped an invalid page file: ${name}`);
-    }
+  for (const name of contents.names) {
+    if (!name.startsWith('pages/') || !name.endsWith('.json')) continue;
+    const doc = parsePageDoc(name, await contents.text(name), config);
+    if (doc) docs.push(doc);
+    else warnings.push(`Skipped an invalid page file: ${name}`);
   }
   return docs;
 }
 
-export type PickedArchive = { path: string; name: string };
+export type PickedArchive = { path: string; name: string; dispose?: () => Promise<void> };
 
 /** Copy a picked `.mnproj` into the cache and return its local path, or `null` when the user cancels. */
 export async function pickProjectArchive(): Promise<PickedArchive | null> {
@@ -179,23 +135,24 @@ export async function pickProjectArchive(): Promise<PickedArchive | null> {
     if (!/\.mnproj$/i.test(name)) {
       throw new Error('Please pick a KomaYomi project file (.mnproj).');
     }
-    const [copy] = await keepLocalCopy({ files: [{ uri: picked.uri, fileName: name }], destination: 'cachesDirectory' });
+    const fileName = `import-${makeId()}.mnproj`;
+    const [copy] = await keepLocalCopy({ files: [{ uri: picked.uri, fileName }], destination: 'cachesDirectory' });
     if (!copy || copy.status !== 'success') {
       throw new Error(copy && 'copyError' in copy ? copy.copyError : 'Could not read the picked project.');
     }
-    return { path: stripScheme(copy.localUri), name };
+    const path = localFilePath(copy.localUri);
+    // On both platforms the picker creates Caches/<UUID>/<fileName>. Only
+    // unlink that generated file, never a source URI or the enclosing folder.
+    const root = `${RNFS.CachesDirectoryPath}/`;
+    const folder = path.slice(root.length, path.lastIndexOf('/'));
+    const owned = path === `${root}${folder}/${fileName}` &&
+      /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(folder) &&
+      (!picked.uri.startsWith('file://') || path !== localFilePath(picked.uri));
+    return { path, name, dispose: owned ? () => removeDirectory(path) : undefined };
   } catch (error) {
     if (isRecord(error) && error.code === 'OPERATION_CANCELED') return null;
     throw error;
   }
-}
-
-function findArchiveEntry(names: Set<string>, assetPath: string | undefined): string | undefined {
-  if (!assetPath) return undefined;
-  const normalized = assetPath.replace(/\\/g, '/');
-  if (names.has(normalized)) return normalized;
-  const fallback = `assets/${baseName(normalized)}`;
-  return names.has(fallback) ? fallback : undefined;
 }
 
 /**
@@ -226,10 +183,10 @@ export async function prepareProject(
     const manifest = normalizeManifest(manifestRaw);
     const config = await readConfig(contents);
     const warnings: string[] = [];
-    if (manifest.storageMode === 'reference') {
-      warnings.push('This is a reference project. Pick its image folder to attach the original pages.');
+    if (manifest.storageMode === 'reference' && manifest.inventory.images.length) {
+      warnings.push(REFERENCE_HINT);
     }
-    const pageDocs = await readPageDocs(contents, warnings);
+    const pageDocs = await readPageDocs(contents, config, warnings);
 
     const name = overrides.name ?? (manifest.name?.trim() || source.name.replace(/\.mnproj$/i, ''));
     const images: StoredImage[] = [];
@@ -238,6 +195,8 @@ export async function prepareProject(
     if (manifest.storageMode === 'packaged') {
       await ensureDir(`${directory}/assets`);
       const entries = new Set(contents.names);
+      // A packaged archive stores identical images once, even across languages.
+      const materialized = new Map<string, { localPath: string; size: number }>();
       const total = manifest.inventory.images.length;
       let done = 0;
       for (const image of manifest.inventory.images) {
@@ -246,9 +205,13 @@ export async function prepareProject(
         if (!entryName) {
           missing.push(`${image.volume}/${image.chapter}/${image.name}`);
         } else {
-          const assetName = baseName(assetPath) || `${image.volume}-${image.chapter}-${image.pageIndex}-${image.lang}`;
-          const localPath = `${directory}/assets/${assetName}`;
-          const size = await contents.materialize(entryName, localPath);
+          let asset = materialized.get(entryName);
+          if (!asset) {
+            const extension = /\.[a-z0-9]{1,8}$/i.exec(entryName)?.[0] ?? '';
+            const localPath = `${directory}/assets/${materialized.size}${extension}`;
+            asset = { localPath, size: await contents.materialize(entryName, localPath) };
+            materialized.set(entryName, asset);
+          }
           images.push({
             projectId: id,
             volume: image.volume,
@@ -256,8 +219,7 @@ export async function prepareProject(
             pageIndex: image.pageIndex,
             lang: image.lang,
             name: image.name,
-            localPath,
-            size,
+            ...asset,
           });
         }
         done += 1;
@@ -294,26 +256,43 @@ export async function prepareProject(
   }
 }
 
-function pickImageFile(
-  image: ManifestImage,
-  byPath: Map<string, { relativePath: string; name: string; size: number }>,
-  byName: Map<string, { relativePath: string; name: string; size: number }[]>,
-) {
-  const wanted = image.path ? normalizePath(image.path) : '';
-  if (wanted) {
-    const exact = byPath.get(wanted);
-    if (exact) return exact;
-    for (const [path, file] of byPath) {
-      if (path.endsWith(`/${wanted}`)) return file;
+type RankedMatch<T> = { depth: number; match?: T };
+
+function rankMatch<K, T>(map: Map<K, RankedMatch<T>>, key: K, match: T, depth: number) {
+  const previous = map.get(key);
+  if (!previous || depth > previous.depth) map.set(key, { depth, match });
+  else if (depth === previous.depth) map.set(key, { depth });
+}
+
+/** Match path suffixes in both directions so one language cannot borrow another's page. */
+function referenceMatcher(manifest: ProjectManifest, files: CopiedFile[]) {
+  const byName = new Map<string, { file: CopiedFile; parts: string[] }[]>();
+  for (const file of files) {
+    const name = file.name.toLowerCase();
+    const group = byName.get(name) ?? [];
+    group.push({ file, parts: normalizePath(file.relativePath).split('/').reverse() });
+    byName.set(name, group);
+  }
+  const matches = new Map<ManifestImage, RankedMatch<CopiedFile>>();
+  const owners = new Map<CopiedFile, RankedMatch<ManifestImage>>();
+  for (const image of manifest.inventory.images) {
+    const dir = manifest.language?.resolved?.[image.volume]?.[image.lang] ||
+      manifest.language?.volumes?.[image.volume]?.[image.lang] || image.lang;
+    const path = image.path || `raw/${image.volume}/${dir}/${image.chapter}/${image.name}`;
+    const wanted = normalizePath(path).split('/').reverse();
+    for (const { file, parts } of byName.get(wanted[0]) ?? []) {
+      if (image.size && image.size !== file.size) continue;
+      let depth = 0;
+      while (depth < wanted.length && wanted[depth] === parts[depth]) depth++;
+      if (!depth) continue;
+      rankMatch(matches, image, file, depth);
+      rankMatch(owners, file, image, depth);
     }
   }
-  const candidates = byName.get(image.name.toLowerCase()) ?? [];
-  if (candidates.length === 1) return candidates[0];
-  if (image.size) {
-    const sized = candidates.find((file) => file.size === image.size);
-    if (sized) return sized;
-  }
-  return candidates[0];
+  return (image: ManifestImage) => {
+    const file = matches.get(image)?.match;
+    return file && owners.get(file)?.match === image ? file : undefined;
+  };
 }
 
 /**
@@ -338,22 +317,15 @@ export async function attachReferenceFolder(
   const destination = `${prepared.directory}/ref`;
   await ensureDir(destination);
   const copied = await copyImageDirectory(picked.uri, destination);
-  const byPath = new Map<string, (typeof copied)[number]>();
-  const byName = new Map<string, (typeof copied)[number][]>();
-  for (const file of copied) {
-    const rel = normalizePath(file.relativePath);
-    byPath.set(rel, file);
-    const list = byName.get(file.name.toLowerCase()) ?? [];
-    list.push(file);
-    byName.set(file.name.toLowerCase(), list);
-  }
+  prepared.warnings = prepared.warnings.filter(warning => warning !== REFERENCE_HINT);
+  const matchImage = referenceMatcher(prepared.manifest, copied);
 
   prepared.images = [];
   prepared.missing = [];
   const total = prepared.manifest.inventory.images.length;
   let done = 0;
   for (const image of prepared.manifest.inventory.images) {
-    const match = pickImageFile(image, byPath, byName);
+    const match = matchImage(image);
     if (!match) {
       prepared.missing.push(`${image.volume}/${image.chapter}/${image.name}`);
     } else {
@@ -374,7 +346,7 @@ export async function attachReferenceFolder(
 
   if (prepared.missing.length) {
     prepared.warnings.push(
-      `${prepared.missing.length} page image${prepared.missing.length === 1 ? '' : 's'} were not found in the picked folder.`,
+      `${prepared.missing.length} page image${prepared.missing.length === 1 ? '' : 's'} could not be matched in the picked folder.`,
     );
   }
   return true;
@@ -385,23 +357,17 @@ export async function finalizePreparedProject(
   prepared: PreparedProject,
   onProgress: ImportProgress = () => undefined,
 ): Promise<import('../types/project').ImportResult> {
-  const library = buildLibrary(prepared.manifest, prepared.config, prepared.images);
-  const project = {
-    id: prepared.id,
-    name: prepared.name,
-    storageMode: prepared.storageMode,
-    sourceFile: prepared.sourceFile,
-    importedAt: prepared.importedAt,
-    directory: prepared.directory,
-    manifest: prepared.manifest,
-    config: prepared.config,
-    library,
-    warnings: prepared.warnings,
-  };
-  onProgress('saving', 0, 1);
-  await insertProject(project);
-  await insertImages(prepared.images);
-  await insertPages(prepared.id, prepared.pageDocs);
+  const { id, name, storageMode, sourceFile, importedAt, directory, manifest, config, warnings } = prepared;
+  let project;
+  try {
+    const library = buildLibrary(manifest, config, prepared.images);
+    project = { id, name, storageMode, sourceFile, importedAt, directory, manifest, config, library, warnings };
+    onProgress('saving', 0, 1);
+    await insertProject(project, prepared.images, prepared.pageDocs);
+  } catch (error) {
+    await removeDirectory(directory);
+    throw error;
+  }
   onProgress('saving', 1, 1);
   return {
     project,
@@ -418,9 +384,14 @@ export async function importPickedProject(
 ): Promise<import('../types/project').ImportResult | null> {
   const archive = await pickProjectArchive();
   if (!archive) return null;
-  const prepared = await prepareProject(archive, onProgress);
-  if (prepared.storageMode === 'reference') {
-    await attachReferenceFolder(prepared, onProgress);
+  const prepared = await prepareProject(archive, onProgress).finally(archive.dispose);
+  if (prepared.storageMode === 'reference' && prepared.manifest.inventory.images.length) {
+    try {
+      await attachReferenceFolder(prepared, onProgress);
+    } catch (error) {
+      await removeDirectory(prepared.directory);
+      throw error;
+    }
   }
   return finalizePreparedProject(prepared, onProgress);
 }

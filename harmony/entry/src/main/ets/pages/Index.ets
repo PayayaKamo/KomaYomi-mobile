@@ -1,0 +1,253 @@
+import { common } from '@kit.AbilityKit'
+import { preferences } from '@kit.ArkData'
+import { ProjectStore, ProjectSummary } from '../store/ProjectStore'
+import { Book, Bookmark, Chapter, Page, readBookmark } from '../generated/lib/harmonyBook'
+import { Reader } from './Reader'
+
+@Entry
+@Component
+struct Index {
+  private store?: ProjectStore
+  private progress?: preferences.Preferences
+  private projectId: string = ''
+  @State projects: ProjectSummary[] = []
+  @State book: Book | undefined = undefined
+  @State chapterIndex: number = -1
+  @State start: Bookmark | undefined = undefined
+  @State bookmark: Bookmark | undefined = undefined
+  @State showingNotes: boolean = false
+  @State busy: string = ''
+  @State error: string = ''
+
+  aboutToAppear(): void {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+    this.store = new ProjectStore(context)
+    this.run('读取书库…', async (store: ProjectStore) => {
+      this.projects = await store.list()
+      try {
+        this.progress = preferences.getPreferencesSync(context, { name: 'positions' })
+      } catch {
+        this.error = '无法打开阅读进度，仍可阅读。'
+      }
+    })
+  }
+
+  private async run(message: string, action: (store: ProjectStore) => Promise<void>): Promise<void> {
+    if (this.busy || !this.store) return
+    this.busy = message
+    this.error = ''
+    try {
+      await action(this.store)
+    } catch (error) {
+      this.error = (error as Error).message || '无法读取工程，请检查文件后重试。'
+    } finally {
+      this.busy = ''
+    }
+  }
+
+  private open(row?: ProjectSummary): void {
+    this.run(row ? '正在打开…' : '正在导入工程…', async (store: ProjectStore) => {
+      const opened = row ? await store.open(row.id) : await store.pick()
+      if (!opened) return
+      const summary = opened.summary
+      if (!row) this.projects = [summary, ...this.projects]
+      const book = opened.book
+      this.projectId = summary.id
+      this.bookmark = undefined
+      try {
+        if (this.progress) this.bookmark = readBookmark(book, this.progress.getSync(summary.id, '') as string)
+      } catch {
+        this.error = '无法读取上次进度，请选择章节。'
+      }
+      this.book = book
+    })
+  }
+
+  private confirmRemove(row: ProjectSummary): void {
+    this.getUIContext().showAlertDialog({
+      title: '从书库移除？',
+      message: row.name + ' 的本地副本和阅读进度将被删除，原工程文件不受影响。',
+      primaryButton: { value: '取消', action: () => {} },
+      secondaryButton: {
+        value: '移除',
+        fontColor: '#D2574A',
+        action: () => {
+          this.run('正在移除…', async (store: ProjectStore) => {
+            await store.remove(row.id)
+            this.projects = this.projects.filter((project: ProjectSummary) => project.id !== row.id)
+            this.progress?.deleteSync(row.id)
+            await this.progress?.flush()
+          })
+        }
+      }
+    })
+  }
+
+  private async save(mark: Bookmark): Promise<void> {
+    this.bookmark = mark
+    try {
+      this.progress?.putSync(this.projectId, JSON.stringify(mark))
+      await this.progress?.flush()
+    } catch {
+      this.error = '未能保存阅读进度。'
+    }
+  }
+
+  onBackPress(): boolean {
+    if (this.busy) return true
+    if (this.showingNotes) this.showingNotes = false
+    else if (this.start) this.start = undefined
+    else if (this.chapterIndex >= 0) this.chapterIndex = -1
+    else if (this.book) this.book = undefined
+    else return false
+    return true
+  }
+
+  @Builder
+  private header(title: string, caption: string) {
+    Row({ space: 12 }) {
+      if (this.book) {
+        Button('‹').width(40).height(40).backgroundColor('#1F2530').fontSize(26)
+          .accessibilityText('返回').onClick(() => { this.onBackPress() })
+      } else {
+        Image($r('app.media.app_icon')).width(46).height(46).borderRadius(12)
+      }
+      Column({ space: 3 }) {
+        Text(title).fontColor('#E8ECF3').fontSize(22).fontWeight(FontWeight.Bold)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(caption).fontColor('#9AA6B8').fontSize(13).maxLines(1)
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+    }.width('100%').padding({ top: 12, bottom: 6 })
+  }
+
+  @Builder
+  private shelf() {
+    this.header('KomaYomi', '格读  ·  本地书库')
+    if (!this.projects.length) {
+      Column({ space: 14 }) {
+        Image($r('app.media.app_icon')).width(86).height(86).borderRadius(24)
+        Text('打开第一本漫画').fontSize(22).fontWeight(FontWeight.Bold).fontColor('#E8ECF3')
+        Text('在桌面版或网页版中选择打包工程，\n将包含图片的 .mnproj 文件传到本机。')
+          .fontSize(14).lineHeight(23).textAlign(TextAlign.Center).fontColor('#9AA6B8')
+      }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+    } else {
+      List({ space: 12 }) {
+        ForEach(this.projects, (row: ProjectSummary) => {
+          ListItem() {
+            Row({ space: 12 }) {
+              Column({ space: 8 }) {
+                Text(row.name).fontSize(17).fontColor('#E8ECF3').fontWeight(FontWeight.Medium)
+                  .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text(row.pageCount + ' 页  ·  ' + row.imageCount + ' 张图片').fontSize(13).fontColor('#9AA6B8')
+              }.alignItems(HorizontalAlign.Start).layoutWeight(1).onClick(() => { this.open(row) })
+              Button('移除').fontSize(13).fontColor('#EBA1A1').backgroundColor('#30252B')
+                .height(36).onClick(() => { this.confirmRemove(row) })
+            }.width('100%').padding(16).backgroundColor('#171B23').borderRadius(16)
+          }
+        }, (row: ProjectSummary) => row.id)
+      }.layoutWeight(1).width('100%')
+    }
+    Button('打开工程…').width('100%').height(50).backgroundColor('#7AA2FF')
+      .fontColor('#0E1116').fontWeight(FontWeight.Bold).onClick(() => { this.open() })
+    Text('仅导入本地副本，支持含图片的 .mnproj').fontSize(12).fontColor('#9AA6B8')
+  }
+
+  @Builder
+  private contents(book: Book) {
+    this.header(book.name, book.chapters.length + ' 话  ·  ' + book.pageCount + ' 页')
+    if (this.bookmark) {
+      Button('继续阅读  ·  ' + book.chapters[this.bookmark.chapter].title + '  ·  第 ' +
+        (this.bookmark.page + 1) + ' 页')
+        .fontColor('#AFC7FF').fontSize(15).height(48).width('100%').backgroundColor('#22304F')
+        .onClick(() => {
+          if (this.bookmark) {
+            this.chapterIndex = this.bookmark.chapter
+            this.start = this.bookmark
+          }
+        })
+    }
+    List({ space: 12 }) {
+      ForEach(book.chapters, (chapter: Chapter, index: number) => {
+        ListItem() {
+          Row({ space: 14 }) {
+            this.thumbnail(chapter.pages[0], 62)
+            Column({ space: 6 }) {
+              Text(chapter.volume).fontSize(13).fontColor('#AFC7FF').maxLines(1)
+              Text(chapter.title).fontSize(18).fontColor('#E8ECF3').fontWeight(FontWeight.Bold).maxLines(1)
+              Text(chapter.pages.length + ' 页  ·  ' + chapter.languages.join(' / ').toUpperCase())
+                .fontSize(12).fontColor('#9AA6B8').maxLines(1)
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            Text('›').fontSize(24).fontColor('#9AA6B8')
+          }.width('100%').padding(14).backgroundColor('#171B23').borderRadius(16)
+            .onClick(() => { this.chapterIndex = index })
+        }
+      }, (_chapter: Chapter, index: number) => index.toString())
+    }.layoutWeight(1).width('100%')
+  }
+
+  @Builder
+  private thumbnail(page: Page, width: Length) {
+    Stack() {
+      if (Object.keys(page.files).length) {
+        Image(page.files[Object.keys(page.files)[0]]).width('100%').height('100%').objectFit(ImageFit.Cover)
+      } else {
+        Text('缺图').fontSize(12).fontColor('#9AA6B8')
+      }
+    }.width(width).aspectRatio(0.71).borderRadius(9).backgroundColor('#1F2530').clip(true)
+  }
+
+  @Builder
+  private pages(chapter: Chapter) {
+    this.header(chapter.title, chapter.volume + '  ·  ' + chapter.pages.length + ' 页')
+    Grid() {
+      ForEach(chapter.pages, (page: Page, index: number) => {
+        GridItem() {
+          Column({ space: 6 }) {
+            this.thumbnail(page, '100%')
+            Text((index + 1) + (page.notes.length ? '  ·  笔记' : ''))
+              .fontSize(12).fontColor(page.notes.length ? '#AFC7FF' : '#9AA6B8')
+          }.width('100%').onClick(() => {
+            const mark: Bookmark = { chapter: this.chapterIndex, page: index, panel: -1, language: '' }
+            this.start = mark
+            this.save(mark)
+          })
+        }
+      }, (page: Page) => page.index.toString())
+    }.columnsTemplate('repeat(auto-fit, 92vp)').columnsGap(10).rowsGap(16)
+      .width('100%').layoutWeight(1)
+  }
+
+  build() {
+    Stack() {
+      if (this.book && this.start) {
+        Reader({
+          chapter: this.book.chapters[this.start.chapter],
+          start: this.start,
+          showingNotes: $showingNotes,
+          onExit: () => { this.onBackPress() },
+          onProgress: (mark: Bookmark) => { this.save(mark) }
+        })
+      } else {
+        Column({ space: 14 }) {
+          if (this.error) {
+            Text(this.error + '  ×').fontColor('#F0B45F').fontSize(14).width('100%').padding(10)
+              .backgroundColor('#342A20').borderRadius(10).onClick(() => { this.error = '' })
+          }
+          if (!this.book) {
+            this.shelf()
+          } else if (this.chapterIndex < 0) {
+            this.contents(this.book)
+          } else {
+            this.pages(this.book.chapters[this.chapterIndex])
+          }
+        }.padding(16).width('100%').height('100%').enabled(!this.busy)
+      }
+      if (this.busy) {
+        Column({ space: 14 }) {
+          LoadingProgress().width(36).height(36).color('#7AA2FF')
+          Text(this.busy).fontColor('#E8ECF3').fontSize(15)
+        }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor('#D90E1116')
+      }
+    }.width('100%').height('100%').backgroundColor('#0E1116')
+  }
+}

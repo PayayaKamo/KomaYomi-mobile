@@ -7,6 +7,7 @@ import type {
   ReadingDirection,
   VolumeEntry,
   Lang,
+  NoteTypeDef,
 } from '../shared/types';
 
 /** Image entry inside `manifest.json` of a `.mnproj` archive. */
@@ -57,6 +58,7 @@ export type LibraryConfig = {
     }
   >;
   langOrder?: Lang[];
+  noteTypes?: NoteTypeDef[];
 };
 
 /** Persisted project row (SQLite `projects`). */
