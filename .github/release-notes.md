@@ -1,55 +1,34 @@
-KomaYomi Mobile __VERSION__ — Android release.
+## KomaYomi Mobile __VERSION__
 
-Read the same manga page in Japanese, Chinese and English on your phone. See `CHANGELOG.md` for the
-full list of changes in this version.
+**Android 用户**可下载下方的通用 APK，常见 64 位 ARM 手机也可选择体积更小的 arm64-v8a 版。请优先覆盖安装，卸载会清除本机的笔记和阅读进度。
 
-## Downloads
+**鸿蒙 NEXT** 首次提供原生阅读器预览版。HAP 未签名，需配置开发签名后在设备上运行。仅支持打开含图片的打包工程，笔记只读。
 
-| File | Architectures | Size | Use it when |
-| --- | --- | --- | --- |
-| `KomaYomi-mobile-__VERSION__-android-universal.apk` | arm64-v8a + armeabi-v7a + x86_64 | __SIZE_UNIVERSAL__ | You do not know the CPU of your device, or you want one file that installs anywhere. |
-| `KomaYomi-mobile-__VERSION__-android-arm64-v8a.apk` | arm64-v8a | __SIZE_ARM64__ | Almost every phone and tablet sold since ~2015. Smallest download for real devices. |
-| `KomaYomi-mobile-__VERSION__-android-armeabi-v7a.apk` | armeabi-v7a | __SIZE_ARMV7__ | Older 32-bit ARM phones. |
-| `KomaYomi-mobile-__VERSION__-android-x86_64.apk` | x86_64 | __SIZE_X86_64__ | x86_64 emulators and Intel-based Chromebooks. |
-| `KomaYomi-mobile-__VERSION__-android.aab` | all three | __SIZE_AAB__ | Google Play uploads. Android cannot install an AAB directly; use one of the APKs above to test. |
+### What's new
 
-The split APKs contain the native libraries for exactly one architecture, so each is smaller than the
-universal APK; the universal APK is the largest because it carries all three. Install exactly one of
-them — the app id is the same in every file.
+- Resume each project at its last page and panel with your comparison layout, languages and masks.
+- Write multiple notes on a page or panel. Search by text, tag or category, and tap a pin to find a note on the matching translation.
+- Import projects with Chinese filenames and spaces. Page order and panel crops now follow the desktop project's settings more closely.
+- Try the native HarmonyOS NEXT reader for packaged projects, with a local library, multilingual comparison, zoom and read-only notes.
 
-Every artifact contains the React Native, Hermes and op-sqlite native libraries for the listed
-architectures. 32-bit x86 (`x86`) is not built: it is not needed by current emulators and no longer
-worth the extra build time.
+[Full changelog](https://github.com/PayayaKamo/KomaYomi-mobile/blob/v__VERSION__/CHANGELOG.md)
 
-## Requirements
+### Android downloads
 
-- Android 7.0 (API 24) or newer.
+Choose **one APK** for Android 7.0 or later. Install it over the existing app to keep your notes and reading history. If Android reports a signature mismatch, keep the installed app until you have saved any local work. Uninstalling deletes local data.
 
-## Install
+| Download | Size | Recommended for |
+| --- | --- | --- |
+| [Universal APK](https://github.com/PayayaKamo/KomaYomi-mobile/releases/download/v__VERSION__/KomaYomi-mobile-__VERSION__-android-universal.apk) | __SIZE_UNIVERSAL__ | All three supported architectures, including phones where you are unsure of the CPU |
+| [arm64-v8a APK](https://github.com/PayayaKamo/KomaYomi-mobile/releases/download/v__VERSION__/KomaYomi-mobile-__VERSION__-android-arm64-v8a.apk) | __SIZE_ARM64__ | Modern 64-bit ARM phones and tablets |
+| [armeabi-v7a APK](https://github.com/PayayaKamo/KomaYomi-mobile/releases/download/v__VERSION__/KomaYomi-mobile-__VERSION__-android-armeabi-v7a.apk) | __SIZE_ARMV7__ | Older 32-bit ARM devices |
+| [x86_64 APK](https://github.com/PayayaKamo/KomaYomi-mobile/releases/download/v__VERSION__/KomaYomi-mobile-__VERSION__-android-x86_64.apk) | __SIZE_X86_64__ | x86_64 Android emulators |
+| [Android App Bundle](https://github.com/PayayaKamo/KomaYomi-mobile/releases/download/v__VERSION__/KomaYomi-mobile-__VERSION__-android.aab) | __SIZE_AAB__ | Developer testing with bundletool |
 
-1. Download one APK from the table above.
-2. Open the file on the device and allow installing apps from this source when prompted.
-3. If Android refuses the update with a signature error, uninstall the previous build first.
+The APKs and AAB use the project's debug key for testing. Store distribution requires a separate signing key. Android cannot install the AAB directly.
 
-## Signing
+### HarmonyOS NEXT preview
 
-The APKs and the AAB are signed with the standard Android **debug keystore** because this project
-does not ship a release keystore. They install and run normally, but:
+The **unsigned HAP** is a developer preview for API 12 and later with a Simplified Chinese interface. Use DevEco Studio to configure signing before installation. Open a packaged `.mnproj` with embedded images. Reference folders, editing and export are unavailable in this preview. [Setup and limitations](https://github.com/PayayaKamo/KomaYomi-mobile/blob/v__VERSION__/harmony/README.md)
 
-- they cannot be published to Google Play — an AAB for the store must be signed with your own upload
-  key;
-- future builds cannot be installed over them if the signing key ever changes, so uninstall the old
-  copy before switching keys.
-
-No keystore, password or signing secret is stored in this repository.
-
-## Platforms
-
-- Android only. iOS needs macOS with Xcode and your own signing setup, so it is built locally (see the
-  README) instead of in CI.
-- HarmonyOS NEXT is a placeholder directory and not part of this release.
-
-## Versioning
-
-The tag, this release title, the artifact names and the Android `versionCode`
-(`major * 10000 + minor * 100 + patch`) all come from `version` in `package.json`.
+The iOS source is included. Building and signing it requires Xcode on macOS.

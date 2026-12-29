@@ -5,6 +5,8 @@ All notable changes to KomaYomi Mobile are documented here. The version comes fr
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-29
+
 ### Added
 
 - Android and iOS can resume each project at the last page and panel, including the view,
@@ -20,6 +22,9 @@ All notable changes to KomaYomi Mobile are documented here. The version comes fr
   share repeated image assets and save each project in a single SQLite transaction.
 - Panel crops respect per-panel offsets and clip adjacent artwork. Page numbers in the grid
   follow the configured order and exclusions.
+- Imports handle encoded filenames and spaces, and keep same-named images in different languages
+  separate. Invalid project files are rejected before anything is saved.
+- Windows builds use a shorter CMake working directory to avoid long paths in native code.
 
 ## [0.2.2] - 2026-11-17
 
