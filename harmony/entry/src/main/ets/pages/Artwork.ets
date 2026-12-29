@@ -102,6 +102,6 @@ export struct Artwork {
           }),
         TapGesture({ count: 2 }).onAction(() => { this.reset() })
       ))
-    }.layoutWeight(1).height('100%').backgroundColor('#10141B').borderRadius(10).clip(true)
+    }.layoutWeight(1).width('100%').height('100%').backgroundColor('#10141B').borderRadius(10).clip(true)
   }
 }

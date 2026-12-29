@@ -16,7 +16,9 @@ import { getPageDocs } from '../lib/db';
 import { fileUri } from '../lib/files';
 import { notesInScope } from '../lib/notes';
 import { stepPanelTarget } from '../lib/panelNavigation';
+import type { ReaderDisplay } from '../lib/readingProgress';
 import { CompareImage } from '../components/ComparePage';
+import { BookmarkButton } from '../components/Bookmarks';
 import { Chip, EmptyState, Header, Screen } from '../components/ui';
 import { colors, radius, spacing } from '../theme';
 
@@ -31,6 +33,7 @@ export function PanelDetailScreen({
   chapterId,
   pageIndex,
   panelId,
+  display,
   onBack,
   onNavigate,
   onOpenNote,
@@ -40,6 +43,7 @@ export function PanelDetailScreen({
   chapterId: string;
   pageIndex: number;
   panelId: string | null;
+  display?: ReaderDisplay;
   onBack: () => void;
   onNavigate: (pageIndex: number, panelId: string | null) => void;
   onOpenNote: (pageIndex: number, panelId: string | null, noteId?: string) => void;
@@ -166,11 +170,17 @@ export function PanelDetailScreen({
         })}
         onBack={onBack}
         right={activePanel ? (
-          <Chip
-            label={t('notes.count', { count: panelNotes.length })}
-            active={panelNotes.length > 0}
-            onPress={() => onOpenNote(currentPage.index, activePanel.id)}
-          />
+          <>
+            <BookmarkButton
+              position={{ volumeId, chapterId, pageIndex: currentPage.index, view: 'compare', panelId: activePanel.id, display }}
+              panelNo={activeIndex + 1}
+            />
+            <Chip
+              label={t('notes.count', { count: panelNotes.length })}
+              active={panelNotes.length > 0}
+              onPress={() => onOpenNote(currentPage.index, activePanel.id)}
+            />
+          </>
         ) : null}
       />
 

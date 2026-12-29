@@ -26,9 +26,13 @@ native ArkUI app in this repository with a smaller feature set.
     and retry;
   - the archive is cached on the device, so the demo imports offline afterwards and survives being
     removed from the library;
-- **Browse** volumes, chapters and page thumbnails.
+- **Browse** volumes and chapters. Switch between a responsive thumbnail grid, compact grid and
+  list with language labels. The app remembers your layout. Filter to pages with notes without
+  losing their original numbers.
 - **Continue reading** from the project library. The app remembers the chapter, page, panel,
   view, layout, hidden languages and selected original language for each project.
+- **Bookmarks and review** for pages and panels. Save a place with ☆, reopen it from the library,
+  and quiz yourself with the artwork, translations and notes. [How review works](#bookmarks-and-review).
 - **Compare reader**:
   - one column per language, ordered by the project's `langOrder`;
   - side-by-side or overlay layout;
@@ -189,6 +193,26 @@ Pages are 1-based in the link and converted to the app's zero-based index. A lin
 project, page and view; a `panel/<id>` suffix opens the panel detail view. Links are handled on a
 cold start and while the app is already running. If several imported projects contain the same
 volume and chapter ids, the first match is used.
+
+### Bookmarks and review
+
+On Android and iOS, tap **☆** to save the current page in Original or full-page Compare.
+In single-panel Compare or panel detail, the star saves just that panel. Tap **★** to remove it.
+Open **Bookmarks & review** from the project library or the reader's **⋯** menu. Select a row
+to reopen that page or panel. If a panel is missing, you can still open its page. Hidden and
+excluded pages stay in the list for removal and are skipped during review.
+
+Choose **Review due** or **Practice all**. Pick a language and try to recall the meaning
+before tapping **Show answer**. The other available languages appear alongside the notes.
+A page includes every note on the page. A panel only shows notes attached to that panel.
+
+- **Remembered** schedules the next review in 1, 3, 7, 14 and then 30 days. Early practice
+  keeps the existing due date. Dates follow your device's local calendar.
+- **Again** makes the card due today. You can retry missed cards at the end of the round.
+
+Bookmarks and review progress are local to each imported project, including in read-only mode.
+They stay in the app's SQLite settings and leave the original `.mnproj` unchanged.
+Removing a project also clears its bookmarks and review history on this device.
 
 ### Reference projects
 

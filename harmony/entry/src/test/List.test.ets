@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@ohos/hypium'
 import { Book, buildBook, laneCrop, pageLanes, readBookmark, stepPanel } from '../main/ets/generated/lib/harmonyBook'
+import { ReadingSpot, noteLabel, promptLanguage, readPosition, readSpots, spotNotes, toggleSpot } from '../main/ets/store/ReadingSpots'
 
 // Synthetic packed project. Run the exact TypeScript sources staged for the HAP in Ark.
 function fixture(): Book {
@@ -67,6 +68,50 @@ export default function testsuite(): void {
       expect(mark?.language).assertEqual('ja')
       expect(mark?.panel).assertEqual(0)
       expect(readBookmark(book, '{"chapter":0,"page":4}')).assertUndefined()
+    })
+
+    it('separatesPageAndPanelSpots', 0, () => {
+      const page: ReadingSpot = { chapter: 0, page: 0, panel: -1, language: '', stacked: true }
+      const panel: ReadingSpot = { chapter: 0, page: 0, panel: 0, language: 'ja', stacked: false }
+      const original = toggleSpot([], page)
+      const both = toggleSpot(original, panel)
+      expect(original.length).assertEqual(1)
+      expect(both.length).assertEqual(2)
+      expect(both[0].panel).assertEqual(0)
+      const after = toggleSpot(both, { chapter: 0, page: 0, panel: 0, language: 'zh', stacked: true })
+      expect(after.length).assertEqual(1)
+      expect(after[0].panel).assertEqual(-1)
+    })
+
+    it('restoresLayoutAndSkipsBrokenOrDuplicateSpots', 0, () => {
+      const book = fixture()
+      const stacked = '{"chapter":0,"page":0,"panel":0,"language":"","stacked":true}'
+      const old = '{"chapter":0,"page":2,"panel":-1,"language":"ja"}'
+      const values = [stacked, '{', '{"chapter":0,"page":8}', old, stacked]
+      const marks = readSpots(book, values)
+      expect(marks.length).assertEqual(2)
+      expect(marks[0].stacked).assertTrue()
+      expect(marks[0].panel).assertEqual(0)
+      expect(marks[1].language).assertEqual('ja')
+      expect(readPosition(book, old)?.stacked).assertFalse()
+      expect(readPosition(book, 'null')).assertUndefined()
+    })
+
+    it('choosesAvailableEditionAndFiltersPracticeNotes', 0, () => {
+      const chapter = fixture().chapters[0]
+      const mark: ReadingSpot = { chapter: 0, page: 0, panel: 0, language: '', stacked: true }
+      expect(promptLanguage(chapter, mark)).assertEqual('zh')
+      mark.language = 'ja'
+      expect(promptLanguage(chapter, mark)).assertEqual('ja')
+      mark.page = 2
+      mark.language = 'zh'
+      expect(promptLanguage(chapter, mark)).assertEqual('ja')
+      const page = chapter.pages[0]
+      expect(spotNotes(page, 0)[0].text).assertEqual('単語')
+      expect(noteLabel(page, page.notes[0])).assertEqual('第 1 格  ·  背景知识')
+      page.notes[0].panelId = 'different-panel'
+      expect(spotNotes(page, 0).length).assertEqual(0)
+      expect(spotNotes(page, -1).length).assertEqual(1)
     })
   })
 }

@@ -17,6 +17,7 @@ import { getPageDocs } from '../lib/db';
 import { ComparePage } from '../components/ComparePage';
 import { OriginalPage } from '../components/OriginalPage';
 import { ZoomPanView } from '../components/ZoomPanView';
+import { BookmarkButton } from '../components/Bookmarks';
 import {
   Button,
   Chip,
@@ -52,6 +53,7 @@ export function ReaderScreen({
   onModeChange,
   onChange,
   onBack,
+  onBookmarks,
   onOpenNote,
   onOpenPanel,
 }: {
@@ -66,6 +68,7 @@ export function ReaderScreen({
   onModeChange: (mode: 'edit' | 'read') => void;
   onChange: (change: Partial<Pick<ReadingProgress, 'pageIndex' | 'view' | 'panelId' | 'display'>>) => void;
   onBack: () => void;
+  onBookmarks: () => void;
   onOpenNote: (pageIndex: number, panelId?: string | null, noteId?: string) => void;
   onOpenPanel: (pageIndex: number, panelId: string) => void;
 }) {
@@ -103,6 +106,7 @@ export function ReaderScreen({
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [area, setArea] = useState({ width: 0, height: 0 });
   const [docs, setDocs] = useState<Record<string, PageDoc>>({});
+  const [loadingDocs, setLoadingDocs] = useState(true);
   const listRef = useRef<FlatList<PageEntry>>(null);
   const currentRef = useRef(current);
 
@@ -135,7 +139,10 @@ export function ReaderScreen({
       .then(map => {
         if (alive) setDocs(map);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setLoadingDocs(false);
+      });
     return () => {
       alive = false;
     };
@@ -223,6 +230,14 @@ export function ReaderScreen({
           onBack={onBack}
           right={
             <View style={styles.headerActions}>
+              <BookmarkButton
+                position={{
+                  volumeId, chapterId, pageIndex: page.index, view, display,
+                  panelId: view === 'compare' && scope === 'panel' ? activePanel.id : null,
+                }}
+                panelNo={panelPosition}
+                pending={view === 'compare' && !!panelId && loadingDocs}
+              />
               <Pressable
                 onPress={() => onOpenNote(page.index, view === 'compare' && scope === 'panel' ? activePanel.id : undefined)}
                 hitSlop={8}
@@ -425,6 +440,14 @@ export function ReaderScreen({
               contentContainerStyle={styles.sheetContent}
               showsVerticalScrollIndicator={false}
             >
+              <Button
+                variant="secondary"
+                label={t('marks.title')}
+                onPress={() => {
+                  setSettingsVisible(false);
+                  onBookmarks();
+                }}
+              />
               <View style={styles.settingSection}>
                 <Text style={styles.settingLabel}>{t('reader.view')}</Text>
                 <Segmented

@@ -18,6 +18,21 @@ export type ReadingProgress = {
   display?: ReaderDisplay;
 };
 
+/** Page ids survive reordering. Excluded pages are unavailable for both progress and bookmarks. */
+export function findReadingPage(
+  library: Library,
+  { volumeId, chapterId, pageIndex }: Pick<ReadingProgress, 'volumeId' | 'chapterId' | 'pageIndex'>,
+) {
+  const volume = library.volumes.find(item => item.id === volumeId);
+  if (!volume || volume.hiddenChapters?.includes(chapterId)) return null;
+  const chapter = volume.chapters.find(item => item.chapter === chapterId);
+  if (!chapter) return null;
+  const pages = chapter.pages.filter(page => !page.excluded);
+  const index = pages.findIndex(page => page.index === pageIndex);
+  if (index < 0) return null;
+  return { volume, chapter, entry: pages[index], page: index + 1, total: pages.length };
+}
+
 /** Resolve a saved position against the current chapter order and visible pages. */
 export function resolveReadingProgress(library: Library, raw: string | null) {
   if (!raw) return null;
@@ -40,15 +55,9 @@ export function resolveReadingProgress(library: Library, raw: string | null) {
     return null;
   }
 
-  const volume = library.volumes.find(item => item.id === volumeId);
-  if (!volume || volume.hiddenChapters?.includes(chapterId)) return null;
-  const chapter = volume.chapters.find(item => item.chapter === chapterId);
-  if (!chapter) return null;
-  const pages = chapter.pages.filter(page => !page.excluded);
-  const index = pages.findIndex(page => page.index === pageIndex);
-  if (index < 0) return null;
-
-  const files = pages[index].files;
+  const target = findReadingPage(library, { volumeId, chapterId, pageIndex });
+  if (!target) return null;
+  const { volume, chapter, entry: { files }, page, total } = target;
   const preferred = library.langOrder?.find(
     lang => typeof files[lang] === 'string' && files[lang],
   );
@@ -78,8 +87,8 @@ export function resolveReadingProgress(library: Library, raw: string | null) {
     position,
     volumeTitle: volume.title || volumeId,
     chapterTitle: chapter.title || chapterId,
-    page: index + 1,
-    total: pages.length,
+    page,
+    total,
     thumbnail: preferred
       ? files[preferred]
       : Object.values(files).find(Boolean),

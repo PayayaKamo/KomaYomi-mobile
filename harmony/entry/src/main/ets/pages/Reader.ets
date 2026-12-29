@@ -1,26 +1,40 @@
 import { Artwork } from './Artwork'
-import { Bookmark, Chapter, Lane, Note, Page, Position, langName, pageLanes, stepPanel } from '../generated/lib/harmonyBook'
+import { Chapter, Lane, Note, Page, Position, langName, pageLanes, stepPanel } from '../generated/lib/harmonyBook'
+import { ReadingSpot, noteLabel, spotKey, spotNotes } from '../store/ReadingSpots'
 
 @Component
 export struct Reader {
   @Require chapter: Chapter = { volume: '', title: '', languages: [], pages: [] }
-  @Require start: Bookmark = { chapter: 0, page: 0, panel: -1, language: '' }
+  @Require start: ReadingSpot = { chapter: 0, page: 0, panel: -1, language: '', stacked: false }
   @Link showingNotes: boolean
+  @Link spots: ReadingSpot[]
   onExit: () => void = () => {}
-  onProgress: (mark: Bookmark) => void = () => {}
+  onProgress: (mark: ReadingSpot) => void = () => {}
+  onToggle: (mark: ReadingSpot) => void = () => {}
   @State page: number = 0
   @State panel: number = -1
   @State language: string = ''
+  @State stacked: boolean = false
   @State focusNote: string = ''
 
   aboutToAppear(): void {
     this.page = this.start.page
     this.panel = this.start.panel
     this.language = this.start.language
+    this.stacked = this.start.stacked
+  }
+
+  private readingSpot(): ReadingSpot {
+    return { chapter: this.start.chapter, page: this.page, panel: this.panel, language: this.language, stacked: this.stacked }
+  }
+
+  private marked(): boolean {
+    const key = spotKey(this.readingSpot())
+    return this.spots.some((spot: ReadingSpot) => spotKey(spot) === key)
   }
 
   private save(): void {
-    this.onProgress({ chapter: this.start.chapter, page: this.page, panel: this.panel, language: this.language })
+    this.onProgress(this.readingSpot())
   }
 
   private current(): Page {
@@ -39,9 +53,7 @@ export struct Reader {
   }
 
   private notes(): Note[] {
-    const all = this.current().notes
-    const id = this.current().panels[this.panel]?.id
-    const notes = id ? all.filter((note: Note) => note.scope === 'page' || note.panelId === id) : all.slice()
+    const notes = spotNotes(this.current(), this.panel)
     const focus = notes.findIndex((note: Note) => note.id === this.focusNote)
     if (focus > 0) notes.unshift(notes.splice(focus, 1)[0])
     return notes
@@ -57,18 +69,25 @@ export struct Reader {
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.chapter.volume).fontSize(12).fontColor('#9AA6B8').maxLines(1)
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      Button(this.marked() ? '已收藏' : '+ 书签').fontSize(13).height(38)
+        .backgroundColor(this.marked() ? '#FFD180' : '#202836')
+        .fontColor(this.marked() ? '#0E1116' : '#FFD180')
+        .accessibilityText((this.marked() ? '移除' : '添加') + (this.panel < 0 ? '整页书签' : '分格书签'))
+        .onClick(() => { this.onToggle(this.readingSpot()) })
       Button('笔记 ' + this.notes().length).fontSize(13).fontColor('#AFC7FF').height(38)
         .backgroundColor('#22304F').onClick(() => { this.focusNote = ''; this.showingNotes = true })
     }.width('100%').padding({ left: 8, right: 8 })
   }
 
   @Builder
-  private languageChip(lang: string) {
-    Button(lang ? langName(lang) : '并排对照')
-      .backgroundColor(this.language === lang ? '#7AA2FF' : '#1F2530')
-      .fontColor(this.language === lang ? '#0E1116' : '#D5DEEF').fontSize(14).height(36)
+  private languageChip(lang: string, stacked: boolean = false) {
+    Button(lang ? langName(lang) : stacked ? '上下对照' : '并排对照')
+      .backgroundColor(this.language === lang && (lang !== '' || this.stacked === stacked) ? '#7AA2FF' : '#1F2530')
+      .fontColor(this.language === lang && (lang !== '' || this.stacked === stacked) ? '#0E1116' : '#D5DEEF')
+      .fontSize(14).height(36)
       .onClick(() => {
         this.language = lang
+        if (!lang) this.stacked = stacked
         this.save()
       })
   }
@@ -115,7 +134,7 @@ export struct Reader {
           ForEach(this.notes(), (note: Note) => {
             ListItem() {
               Column({ space: 8 }) {
-                Text(this.noteLabel(note)).fontColor('#AFC7FF').fontSize(13).fontWeight(FontWeight.Medium)
+                Text(noteLabel(this.current(), note)).fontColor('#AFC7FF').fontSize(13).fontWeight(FontWeight.Medium)
                 Text(note.text).copyOption(CopyOptions.LocalDevice).fontSize(16).lineHeight(25).fontColor('#E8ECF3')
                 if (note.tags?.length) {
                   Text('#' + note.tags.join('   #')).fontSize(13).fontColor('#9AA6B8')
@@ -129,13 +148,14 @@ export struct Reader {
     }.width('100%').height('100%').padding(16)
   }
 
-  private noteLabel(note: Note): string {
-    const index = this.current().panels.findIndex(panel => panel.id === note.panelId)
-    const scope = note.scope === 'page' ? '整页' : index < 0 ? '分格' : '第 ' + (index + 1) + ' 格'
-    const type = note.type ?? 'background'
-    const category = type.startsWith('lang:') ? langName(type.slice(5)) :
-      type === 'background' ? '背景知识' : type === 'vocab' ? '生词' : type === 'rant' ? '吐槽' : type
-    return scope + '  ·  ' + category
+  @Builder
+  private lanes() {
+    ForEach(pageLanes(this.chapter, this.page, this.panel, this.language), (lane: Lane) => {
+      Artwork({
+        lane: lane,
+        onPin: (id: string) => { this.focusNote = id; this.showingNotes = true }
+      })
+    }, (lane: Lane) => lane.key)
   }
 
   build() {
@@ -145,17 +165,15 @@ export struct Reader {
         Scroll() {
           Row({ space: 8 }) {
             this.languageChip('')
+            this.languageChip('', true)
             ForEach(this.chapter.languages, (lang: string) => { this.languageChip(lang) }, (lang: string) => lang)
           }
         }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
-        Row({ space: 3 }) {
-          ForEach(pageLanes(this.chapter, this.page, this.panel, this.language), (lane: Lane) => {
-            Artwork({
-              lane: lane,
-              onPin: (id: string) => { this.focusNote = id; this.showingNotes = true }
-            })
-          }, (lane: Lane) => lane.key)
-        }.layoutWeight(1).width('100%')
+        if (this.stacked && !this.language) {
+          Column({ space: 3 }) { this.lanes() }.layoutWeight(1).width('100%')
+        } else {
+          Row({ space: 3 }) { this.lanes() }.layoutWeight(1).width('100%')
+        }
         this.navigationBar()
       }.width('100%').height('100%').padding({ top: 10, bottom: 14, left: 5, right: 5 })
         .visibility(this.showingNotes ? Visibility.Hidden : Visibility.Visible)

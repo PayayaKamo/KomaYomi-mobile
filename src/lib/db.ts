@@ -267,7 +267,9 @@ export async function deleteProjectRecord(projectId: string): Promise<void> {
     await tx.execute('DELETE FROM notes WHERE project_id = ?', [projectId]);
     await tx.execute('DELETE FROM pages WHERE project_id = ?', [projectId]);
     await tx.execute('DELETE FROM images WHERE project_id = ?', [projectId]);
-    await tx.execute('DELETE FROM settings WHERE key IN (?, ?)', [`progress:${projectId}`, `langOrder:${projectId}`]);
+    await tx.execute('DELETE FROM settings WHERE key IN (?, ?, ?)', [
+      `progress:${projectId}`, `langOrder:${projectId}`, `bookmarks:${projectId}`,
+    ]);
     await tx.execute('DELETE FROM projects WHERE id = ?', [projectId]);
   });
 }

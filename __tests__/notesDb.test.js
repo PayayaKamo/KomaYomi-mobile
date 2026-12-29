@@ -1,5 +1,8 @@
 // Run the real schema and SQL in memory. Node 22.11–22.12 need --experimental-sqlite.
 import {
+  deleteProjectRecord,
+  getSetting,
+  setSetting,
   getAnnotatedPages,
   getNotePage,
   getPageDocs,
@@ -8,6 +11,7 @@ import {
   savePageNotes,
 } from '../src/lib/db';
 import { applyDraft, noteDraft } from '../src/lib/notes';
+import { createBookmark, parseBookmarks, rateBookmark } from '../src/lib/bookmarks';
 
 const sqlite = process.getBuiltinModule('node:sqlite');
 let mockDb;
@@ -45,6 +49,20 @@ sqliteSuite('SQLite project notes', () => {
     `);
   });
   afterEach(() => mockDb.close());
+
+  it('persists local review progress separately and removes only the deleted project’s settings', async () => {
+    const page = createBookmark({ volumeId: 'v', chapterId: 'ch', pageIndex: 1, view: 'compare' });
+    const rated = rateBookmark(page, true, 100);
+    await setSetting('bookmarks:p', JSON.stringify([rated]));
+    await setSetting('bookmarks:q', JSON.stringify([page]));
+    await setSetting('progress:p', 'reading position');
+    expect(parseBookmarks(await getSetting('bookmarks:p'))).toEqual([rated]);
+    expect(await getSetting('progress:p')).toBe('reading position');
+    expect((await getNotePage('p', 'v', 'ch', 1)).notes[0].text).toBe('Hello');
+    await deleteProjectRecord('p');
+    expect(await getSetting('bookmarks:p')).toBeNull();
+    expect(parseBookmarks(await getSetting('bookmarks:q'))).toEqual([page]);
+  });
 
   it('rolls back project and image rows when inserting a page fails', async () => {
     const project = {

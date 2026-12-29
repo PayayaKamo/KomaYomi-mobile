@@ -1,8 +1,10 @@
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 import { ProjectStore, ProjectSummary } from '../store/ProjectStore'
-import { Book, Bookmark, Chapter, Page, readBookmark } from '../generated/lib/harmonyBook'
+import { Book, Chapter, Page, langName } from '../generated/lib/harmonyBook'
+import { ReadingSpot, readPosition, readSpots, spotKey, toggleSpot } from '../store/ReadingSpots'
 import { Reader } from './Reader'
+import { Practice } from './Practice'
 
 @Entry
 @Component
@@ -13,8 +15,11 @@ struct Index {
   @State projects: ProjectSummary[] = []
   @State book: Book | undefined = undefined
   @State chapterIndex: number = -1
-  @State start: Bookmark | undefined = undefined
-  @State bookmark: Bookmark | undefined = undefined
+  @State start: ReadingSpot | undefined = undefined
+  @State bookmark: ReadingSpot | undefined = undefined
+  @State spots: ReadingSpot[] = []
+  @State showingSpots: boolean = false
+  @State practicing: boolean = false
   @State showingNotes: boolean = false
   @State busy: string = ''
   @State error: string = ''
@@ -54,10 +59,15 @@ struct Index {
       const book = opened.book
       this.projectId = summary.id
       this.bookmark = undefined
+      this.spots = []
       try {
-        if (this.progress) this.bookmark = readBookmark(book, this.progress.getSync(summary.id, '') as string)
+        if (this.progress) {
+          this.bookmark = readPosition(book, this.progress.getSync(summary.id, '') as string)
+          const values = this.progress.getSync('spots/' + summary.id, ['']) as string[]
+          if (Array.isArray(values)) this.spots = readSpots(book, values)
+        }
       } catch {
-        this.error = '无法读取上次进度，请选择章节。'
+        this.error = '无法读取进度或书签，请选择章节。'
       }
       this.book = book
     })
@@ -66,7 +76,7 @@ struct Index {
   private confirmRemove(row: ProjectSummary): void {
     this.getUIContext().showAlertDialog({
       title: '从书库移除？',
-      message: row.name + ' 的本地副本和阅读进度将被删除，原工程文件不受影响。',
+      message: row.name + ' 的本地副本、书签和阅读进度将被删除，原工程文件不受影响。',
       primaryButton: { value: '取消', action: () => {} },
       secondaryButton: {
         value: '移除',
@@ -76,6 +86,7 @@ struct Index {
             await store.remove(row.id)
             this.projects = this.projects.filter((project: ProjectSummary) => project.id !== row.id)
             this.progress?.deleteSync(row.id)
+            this.progress?.deleteSync('spots/' + row.id)
             await this.progress?.flush()
           })
         }
@@ -83,7 +94,7 @@ struct Index {
     })
   }
 
-  private async save(mark: Bookmark): Promise<void> {
+  private async save(mark: ReadingSpot): Promise<void> {
     this.bookmark = mark
     try {
       this.progress?.putSync(this.projectId, JSON.stringify(mark))
@@ -93,10 +104,37 @@ struct Index {
     }
   }
 
+  private async toggle(mark: ReadingSpot): Promise<void> {
+    if (this.busy) return
+    this.busy = '正在保存书签…'
+    const next = toggleSpot(this.spots, mark)
+    const key = 'spots/' + this.projectId
+    try {
+      if (!this.progress) throw new Error('无法打开书签')
+      if (next.length) {
+        this.progress.putSync(key, next.map((spot: ReadingSpot) => JSON.stringify(spot)))
+      } else {
+        this.progress.deleteSync(key)
+      }
+      await this.progress.flush()
+      this.spots = next
+    } catch {
+      try {
+        this.getUIContext().getPromptAction().showToast({ message: '未能保存书签，请稍后重试。' })
+      } catch {
+        this.error = '未能保存书签，请稍后重试。'
+      }
+    } finally {
+      this.busy = ''
+    }
+  }
+
   onBackPress(): boolean {
     if (this.busy) return true
     if (this.showingNotes) this.showingNotes = false
     else if (this.start) this.start = undefined
+    else if (this.practicing) this.practicing = false
+    else if (this.showingSpots) this.showingSpots = false
     else if (this.chapterIndex >= 0) this.chapterIndex = -1
     else if (this.book) this.book = undefined
     else return false
@@ -155,6 +193,8 @@ struct Index {
   @Builder
   private contents(book: Book) {
     this.header(book.name, book.chapters.length + ' 话  ·  ' + book.pageCount + ' 页')
+    Button('我的书签  ·  ' + this.spots.length).fontColor('#FFD180').backgroundColor('#302B24')
+      .width('100%').height(42).fontSize(15).onClick(() => { this.showingSpots = true })
     if (this.bookmark) {
       Button('继续阅读  ·  ' + book.chapters[this.bookmark.chapter].title + '  ·  第 ' +
         (this.bookmark.page + 1) + ' 页')
@@ -186,6 +226,38 @@ struct Index {
   }
 
   @Builder
+  private bookmarks(book: Book) {
+    this.header('我的书签  ·  ' + this.spots.length, book.name)
+    if (!this.spots.length) {
+      Text('阅读时点「+ 书签」收藏整页或当前格。').layoutWeight(1).fontColor('#9AA6B8').fontSize(15)
+    } else {
+      List({ space: 10 }) {
+        ForEach(this.spots, (spot: ReadingSpot) => {
+          ListItem() {
+            Row({ space: 10 }) {
+              Row({ space: 12 }) {
+                this.thumbnail(book.chapters[spot.chapter].pages[spot.page], 48)
+                Column({ space: 6 }) {
+                  Text(book.chapters[spot.chapter].volume + ' · ' + book.chapters[spot.chapter].title)
+                    .fontSize(14).fontColor('#AFC7FF').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text('第 ' + (spot.page + 1) + ' 页 · ' + (spot.panel < 0 ? '整页' : '第 ' + (spot.panel + 1) + ' 格'))
+                    .fontSize(16).fontColor('#E8ECF3').fontWeight(FontWeight.Medium)
+                  Text(spot.language ? langName(spot.language) : spot.stacked ? '上下对照' : '并排对照')
+                    .fontSize(13).fontColor('#9AA6B8')
+                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+              }.layoutWeight(1).onClick(() => { this.start = spot; this.save(spot) })
+              Button('移除').fontSize(13).backgroundColor('#30252B').fontColor('#EBA1A1').height(36)
+                .onClick(() => { this.toggle(spot) })
+            }.width('100%').padding(12).borderRadius(14).backgroundColor('#171B23')
+          }
+        }, (spot: ReadingSpot) => spotKey(spot))
+      }.width('100%').layoutWeight(1)
+      Button('看图复习').width('100%').height(48).fontColor('#0E1116').backgroundColor('#7AA2FF')
+        .onClick(() => { this.practicing = true })
+    }
+  }
+
+  @Builder
   private thumbnail(page: Page, width: Length) {
     Stack() {
       if (Object.keys(page.files).length) {
@@ -207,7 +279,7 @@ struct Index {
             Text((index + 1) + (page.notes.length ? '  ·  笔记' : ''))
               .fontSize(12).fontColor(page.notes.length ? '#AFC7FF' : '#9AA6B8')
           }.width('100%').onClick(() => {
-            const mark: Bookmark = { chapter: this.chapterIndex, page: index, panel: -1, language: '' }
+            const mark: ReadingSpot = { chapter: this.chapterIndex, page: index, panel: -1, language: '', stacked: false }
             this.start = mark
             this.save(mark)
           })
@@ -224,9 +296,13 @@ struct Index {
           chapter: this.book.chapters[this.start.chapter],
           start: this.start,
           showingNotes: $showingNotes,
+          spots: $spots,
           onExit: () => { this.onBackPress() },
-          onProgress: (mark: Bookmark) => { this.save(mark) }
+          onProgress: (mark: ReadingSpot) => { this.save(mark) },
+          onToggle: (mark: ReadingSpot) => { this.toggle(mark) }
         })
+      } else if (this.book && this.practicing) {
+        Practice({ book: this.book, spots: this.spots, onExit: () => { this.practicing = false } })
       } else {
         Column({ space: 14 }) {
           if (this.error) {
@@ -235,6 +311,8 @@ struct Index {
           }
           if (!this.book) {
             this.shelf()
+          } else if (this.showingSpots) {
+            this.bookmarks(this.book)
           } else if (this.chapterIndex < 0) {
             this.contents(this.book)
           } else {

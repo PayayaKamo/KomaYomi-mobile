@@ -9,6 +9,7 @@ import { langShort } from '../shared/types';
 import {
   Badge,
   Banner,
+  Button,
   Chip,
   Header,
   ModeButton,
@@ -21,6 +22,7 @@ export function LibraryScreen({
   readOnly,
   onModeChange,
   onBack,
+  onBookmarks,
   onOpenChapter,
   onResume,
 }: {
@@ -28,6 +30,7 @@ export function LibraryScreen({
   readOnly: boolean;
   onModeChange: (mode: 'edit' | 'read') => void;
   onBack: () => void;
+  onBookmarks: () => void;
   onOpenChapter: (volumeId: string, chapterId: string) => void;
   onResume: (position: ReadingProgress) => void;
 }) {
@@ -54,6 +57,7 @@ export function LibraryScreen({
       {project.warnings.length ? <Banner text={project.warnings.join('\n')} /> : null}
       <ScrollView contentContainerStyle={styles.content}>
         <ResumeCard key={project.id} project={project} onResume={onResume} />
+        <Button variant="secondary" label={t('marks.title')} onPress={onBookmarks} />
         {project.library.volumes.map((volume) => (
           <View key={volume.id} style={styles.volume}>
             <Text style={styles.volumeTitle}>{volume.title}</Text>

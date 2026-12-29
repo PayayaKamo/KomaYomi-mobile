@@ -102,6 +102,7 @@ export function Chip({
       onPress={onPress}
       disabled={!onPress}
       style={[styles.chip, active && styles.chipActive]}
+      accessibilityState={{ selected: active }}
       accessibilityRole="button">
       {dotColor ? <View style={[styles.chipDot, { backgroundColor: dotColor }]} /> : null}
       <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>{label}</Text>
@@ -127,6 +128,7 @@ export function Segmented<T extends string>({
             key={option.value}
             onPress={() => onChange(option.value)}
             style={[styles.segment, active && styles.segmentActive]}
+            accessibilityState={{ selected: active }}
             accessibilityRole="button">
             <Text style={[styles.segmentLabel, active && styles.segmentLabelActive]}>{option.label}</Text>
           </Pressable>

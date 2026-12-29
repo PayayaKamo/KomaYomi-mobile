@@ -27,6 +27,8 @@ import { PagesScreen } from './src/screens/PagesScreen';
 import { ReaderScreen } from './src/screens/ReaderScreen';
 import { NotesScreen } from './src/screens/NotesScreen';
 import { PanelDetailScreen } from './src/screens/PanelDetailScreen';
+import { BookmarksProvider } from './src/components/Bookmarks';
+import { BookmarksScreen } from './src/screens/BookmarksScreen';
 import { colors, spacing } from './src/theme';
 
 setLocale(detectLocale());
@@ -36,6 +38,7 @@ export type AppMode = 'edit' | 'read';
 type RouteInput =
   | { name: 'home' }
   | { name: 'library'; projectId: string }
+  | { name: 'bookmarks'; projectId: string }
   | { name: 'pages'; projectId: string; volumeId: string; chapterId: string }
   | ({ name: 'reader'; projectId: string } & ReadingProgress)
   | {
@@ -291,6 +294,7 @@ export default function App() {
         readOnly={readOnly}
         onModeChange={changeMode}
         onBack={pop}
+        onBookmarks={() => push({ name: 'bookmarks', projectId: project.id })}
         onResume={position => {
           const { volumeId, chapterId } = position;
           push({ name: 'pages', projectId: project.id, volumeId, chapterId });
@@ -304,6 +308,21 @@ export default function App() {
             chapterId,
           })
         }
+      />
+    );
+  } else if (route.name === 'bookmarks') {
+    content = (
+      <BookmarksScreen
+        project={project}
+        onBack={pop}
+        onOpen={position => {
+          // Keep one reader in the stack. Back returns to the list, even across chapters.
+          const key = routeKey();
+          setStack(current => [
+            ...current.filter(item => item.name !== 'pages' && item.name !== 'reader'),
+            { ...position, name: 'reader', projectId: project.id, key },
+          ]);
+        }}
       />
     );
   } else if (route.name === 'pages') {
@@ -348,6 +367,10 @@ export default function App() {
           )
         }
         onBack={pop}
+        onBookmarks={() => {
+          if (stack[stack.length - 2]?.name === 'bookmarks') pop();
+          else push({ name: 'bookmarks', projectId: project.id });
+        }}
         onOpenNote={openNote}
         onOpenPanel={(pageIndex, panelId) =>
           push({
@@ -370,6 +393,7 @@ export default function App() {
         chapterId={route.chapterId}
         pageIndex={route.pageIndex}
         panelId={route.panelId}
+        display={reader?.display}
         onBack={pop}
         onNavigate={updatePanelRoute}
         onOpenNote={openNote}
@@ -396,7 +420,13 @@ export default function App() {
     <SafeAreaProvider>
       <GestureHandlerRootView style={styles.root}>
         <StatusBar barStyle="light-content" />
-        <View style={styles.root}>{content}</View>
+        <View style={styles.root}>
+          {project ? (
+            <BookmarksProvider key={project.id} projectId={project.id}>
+              {content}
+            </BookmarksProvider>
+          ) : content}
+        </View>
       </GestureHandlerRootView>
     </SafeAreaProvider>
   );
