@@ -291,9 +291,10 @@ Open [`harmony/`](harmony/) in DevEco Studio, or use `npm run harmony:build` wit
 command-line tools on PATH. The project targets API 26 with a minimum of API 12. The debug HAP
 is unsigned until you configure signing in DevEco Studio.
 
-This first native ArkTS/ArkUI version imports **packaged** projects with the system picker,
-keeps a local library, and supports thumbnails, side-by-side or single-language reading, panel
-navigation, pinch zoom, reading progress, and viewing imported notes and pins. The UI is in
+The native ArkTS/ArkUI reader imports **packaged** projects with the system picker and keeps
+a local library. Compare editions side by side or vertically, switch to a single language,
+zoom, step through panels and view imported notes and pins. Save page and panel bookmarks
+and practise with the translations hidden without changing your reading position. The UI is in
 Simplified Chinese. Reference folders, editing, export and the sample downloader are still
 unavailable. See [HarmonyOS setup and checks](harmony/README.md).
 

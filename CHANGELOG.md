@@ -5,6 +5,12 @@ All notable changes to KomaYomi Mobile are documented here. The version comes fr
 
 ## Unreleased
 
+- Bookmark pages and panels on Android, iOS and HarmonyOS NEXT. Review artwork before
+  revealing translations and notes, without changing the current reading position.
+- Android and iOS include spaced reviews and a retry queue for missed cards. The chapter
+  browser offers responsive grids, a list and a filter for pages with notes.
+- HarmonyOS NEXT adds stacked comparison and restores the selected layout and language.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added
