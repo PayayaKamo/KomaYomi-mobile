@@ -3,10 +3,22 @@ name: iOS simulator
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - 'ios/**'
+      - 'src/**'
+      - 'App.tsx'
+      - 'index.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'metro.config.js'
+      - 'babel.config.js'
       - '.github/workflows/ios.yml'
       - 'scripts/check-ios.swift'
+
+concurrency:
+  group: ios-simulator-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -45,6 +57,7 @@ jobs:
           xcrun swiftc scripts/check-ios.swift -o "$RUNNER_TEMP/check-ios"
           mkdir -p "$RUNNER_TEMP/screens"
           for model in iPhone iPad; do
+            echo "Checking the library on $model"
             device=$(xcrun simctl list devices available -j | jq -er --arg model "$model" \
               '[.devices | to_entries[] | select(.key | contains(".iOS-")) | .value[] | select(.name | startswith($model))][0].udid')
             xcrun simctl bootstatus "$device" -b

@@ -115,7 +115,8 @@ upside-down portrait. Reading settings, review, notes and export follow the devi
 
 Open `ios/KomaYomiMobile.xcworkspace` in Xcode if you prefer to build from the IDE. A physical
 iPhone needs an Apple development team for signing. The iOS simulator workflow builds a Release
-app and checks that the empty library opens on both iPhone and iPad.
+app and checks that the empty library opens on both iPhone and iPad. It runs on main when
+the app, iOS project or dependencies change, and can also be started from the Actions tab.
 
 ### Checks
 
