@@ -1,0 +1,68 @@
+name: iOS simulator
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+      - 'scripts/check-ios.swift'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test -- --runInBand
+      - name: Install native dependencies
+        working-directory: ios
+        run: pod install
+      - name: Compile a standalone simulator app
+        run: |
+          set -eo pipefail
+          xcodebuild -workspace ios/KomaYomiMobile.xcworkspace -scheme KomaYomiMobile \
+            -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=YES ARCHS="$(uname -m)" -quiet build
+      - name: Check the library screen on iPhone and iPad
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/build/Build/Products/Release-iphonesimulator/KomaYomiMobile.app"
+          test -s "$app/main.jsbundle"
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          xcrun swiftc scripts/check-ios.swift -o "$RUNNER_TEMP/check-ios"
+          mkdir -p "$RUNNER_TEMP/screens"
+          for model in iPhone iPad; do
+            device=$(xcrun simctl list devices available -j | jq -er --arg model "$model" \
+              '[.devices | to_entries[] | select(.key | contains(".iOS-")) | .value[] | select(.name | startswith($model))][0].udid')
+            xcrun simctl bootstatus "$device" -b
+            xcrun simctl install "$device" "$app"
+            xcrun simctl launch "$device" "$bundle" -AppleLanguages '(en)' -AppleLocale en_US
+            screen="$RUNNER_TEMP/screens/$model.png"
+            for attempt in 1 2 3 4 5; do
+              sleep 3
+              xcrun simctl io "$device" screenshot "$screen"
+              if "$RUNNER_TEMP/check-ios" "$screen"; then break; fi
+              if [ "$attempt" = 5 ]; then exit 1; fi
+            done
+            xcrun simctl shutdown "$device"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-library
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore
+          retention-days: 5
