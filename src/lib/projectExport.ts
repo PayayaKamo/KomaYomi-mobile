@@ -28,9 +28,9 @@ export async function exportProjectCopy(
         return new Uint8Array(chunk);
       },
       async write(chunk) {
-        const buffer = chunk.buffer;
-        await RNFS.appendFile(path, buffer instanceof ArrayBuffer && buffer.byteLength === chunk.byteLength
-          ? buffer : new Uint8Array(chunk).buffer);
+        // RNFS reads can return a direct ByteBuffer on Android. Its writer calls
+        // array(), which only works for heap-backed data. Copy exactly this slice.
+        await RNFS.appendFile(path, new Uint8Array(chunk).buffer);
       },
     });
     if (Number((await RNFS.stat(path)).size) !== written) throw new ArchiveError('invalid');
