@@ -55,6 +55,8 @@ native ArkUI app in this repository with a smaller feature set.
 - **Note pins**. Choose a language and tap the artwork in the editor to place or move a pin.
   Tap a marker in compare or panel detail to find its note. Overlapping markers show a count.
   Changes stay in the app's copy of the project.
+- **[Export a copy](#export-a-copy)** with the system file picker. Take saved notes, pins and
+  tags back to Desktop or Online in a packaged or reference `.mnproj` file.
 - **Interface** in English, Simplified Chinese and Japanese, following the system language with
   English as the fallback.
 
@@ -67,7 +69,8 @@ native ArkUI app in this repository with a smaller feature set.
 - No export (HTML, PNG, Word, PDF/print).
 - No multi-root library scanning or shared thumbnail cache.
 - Read-only mode is enforced in the UI only; there is no server process to reject writes.
-- iOS project files exist, but iOS was not built for this milestone (see [iOS](#ios)).
+- The [iOS](#ios) app requires a local build. The v0.3.0 downloads do not include the new
+  export, bookmarks or review features described here.
 
 ## How to run
 
@@ -108,8 +111,8 @@ npm run ios
 ```
 
 Open `ios/KomaYomiMobile.xcworkspace` in Xcode if you prefer to build from the IDE. A physical
-iPhone needs an Apple development team for signing. The iOS project is generated but was not built
-for this milestone.
+iPhone needs an Apple development team for signing. The iOS simulator workflow builds a Release
+app and checks that the empty library opens on both iPhone and iPad.
 
 ### Checks
 
@@ -193,6 +196,20 @@ Pages are 1-based in the link and converted to the app's zero-based index. A lin
 project, page and view; a `panel/<id>` suffix opens the panel detail view. Links are handled on a
 cold start and while the app is already running. If several imported projects contain the same
 volume and chapter ids, the first match is used.
+
+### Export a copy
+
+After saving your notes, return to the project's chapter list on Android or iOS and tap
+**Export a copy**. Choose a format and tap **Save a copy…** to open the system file picker.
+
+- **With images** includes the page images stored on the device. Choose this for another computer or
+  phone. If any image is missing, use references or import again with all the original images.
+- **References** saves a smaller file. Keep the original image folder with it for relinking.
+
+Both include saved page and panel notes, pins, tags, imported page annotations and the library
+configuration. The app suggests a new filename ending in `-mobile.mnproj`. Keep your original
+project until you have opened the copy. Bookmarks, review dates and reading progress stay on
+the device. The copy omits desktop templates, presets and edit history.
 
 ### Bookmarks and review
 
@@ -294,7 +311,9 @@ is unsigned until you configure signing in DevEco Studio.
 The native ArkTS/ArkUI reader imports **packaged** projects with the system picker and keeps
 a local library. Compare editions side by side or vertically, switch to a single language,
 zoom, step through panels and view imported notes and pins. Save page and panel bookmarks
-and practise with the translations hidden without changing your reading position. The UI is in
+and practise with the translations hidden without changing your reading position. Switch
+between grid, compact and list views, filter to pages with notes, review due bookmarks and
+retry missed cards. The UI is in
 Simplified Chinese. Reference folders, editing, export and the sample downloader are still
 unavailable. See [HarmonyOS setup and checks](harmony/README.md).
 

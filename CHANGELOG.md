@@ -7,9 +7,11 @@ All notable changes to KomaYomi Mobile are documented here. The version comes fr
 
 - Bookmark pages and panels on Android, iOS and HarmonyOS NEXT. Review artwork before
   revealing translations and notes, without changing the current reading position.
-- Android and iOS include spaced reviews and a retry queue for missed cards. The chapter
+- All three mobile platforms include spaced reviews and a retry queue for missed cards. The chapter
   browser offers responsive grids, a list and a filter for pages with notes.
 - HarmonyOS NEXT adds stacked comparison and restores the selected layout and language.
+- Android and iOS can export a new packaged or reference `.mnproj` with saved notes, pins
+  and tags. Packaged copies stream image data in chunks and refuse to omit missing images.
 
 ## [0.3.0] - 2026-12-29
 

@@ -2,9 +2,12 @@ import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 import { ProjectStore, ProjectSummary } from '../store/ProjectStore'
 import { Book, Chapter, Page, langName } from '../generated/lib/harmonyBook'
-import { ReadingSpot, readPosition, readSpots, spotKey, toggleSpot } from '../store/ReadingSpots'
+import {
+  ReadingSpot, dueLabel, dueSpots, readPosition, readSpots, reviewDay, spotKey, toggleSpot
+} from '../store/ReadingSpots'
 import { Reader } from './Reader'
 import { Practice } from './Practice'
+import { pageColumns, pageLanguages, pagePositions } from '../store/PageBrowser'
 
 @Entry
 @Component
@@ -15,11 +18,15 @@ struct Index {
   @State projects: ProjectSummary[] = []
   @State book: Book | undefined = undefined
   @State chapterIndex: number = -1
+  @State pageLayout: string = 'grid'
+  @State gridWidth: number = 320
+  @State onlyNotes: boolean = false
   @State start: ReadingSpot | undefined = undefined
   @State bookmark: ReadingSpot | undefined = undefined
   @State spots: ReadingSpot[] = []
   @State showingSpots: boolean = false
-  @State practicing: boolean = false
+  @State practiceQueue: ReadingSpot[] = []
+  @State today: number = reviewDay()
   @State showingNotes: boolean = false
   @State busy: string = ''
   @State error: string = ''
@@ -31,10 +38,16 @@ struct Index {
       this.projects = await store.list()
       try {
         this.progress = preferences.getPreferencesSync(context, { name: 'positions' })
+        const layout = this.progress.getSync('pageLayout', 'grid')
+        if (layout === 'compact' || layout === 'list') this.pageLayout = layout
       } catch {
         this.error = '无法打开阅读进度，仍可阅读。'
       }
     })
+  }
+
+  onPageShow(): void {
+    this.today = reviewDay()
   }
 
   private async run(message: string, action: (store: ProjectStore) => Promise<void>): Promise<void> {
@@ -104,38 +117,74 @@ struct Index {
     }
   }
 
-  private async toggle(mark: ReadingSpot): Promise<void> {
-    if (this.busy) return
-    this.busy = '正在保存书签…'
-    const next = toggleSpot(this.spots, mark)
-    const key = 'spots/' + this.projectId
+  private writeSpots(key: string, spots: ReadingSpot[]): boolean {
+    if (!this.progress) return false
     try {
-      if (!this.progress) throw new Error('无法打开书签')
-      if (next.length) {
-        this.progress.putSync(key, next.map((spot: ReadingSpot) => JSON.stringify(spot)))
+      if (spots.length) {
+        this.progress.putSync(key, spots.map((spot: ReadingSpot) => JSON.stringify(spot)))
       } else {
         this.progress.deleteSync(key)
       }
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private async saveSpots(next: ReadingSpot[]): Promise<boolean> {
+    if (this.busy) return false
+    this.busy = '正在保存书签…'
+    const key = 'spots/' + this.projectId
+    let written = false
+    try {
+      written = this.writeSpots(key, next)
+      if (!written || !this.progress) throw new Error('无法写入书签')
       await this.progress.flush()
       this.spots = next
+      return true
     } catch {
+      // Do not let a later reading-position flush persist a failed grade.
+      if (written && !this.writeSpots(key, this.spots)) {
+        this.error = '书签写入失败，请重新打开工程。'
+      }
       try {
         this.getUIContext().getPromptAction().showToast({ message: '未能保存书签，请稍后重试。' })
       } catch {
         this.error = '未能保存书签，请稍后重试。'
       }
+      return false
     } finally {
       this.busy = ''
     }
+  }
+
+  private toggle(mark: ReadingSpot): void {
+    this.saveSpots(toggleSpot(this.spots, mark))
+  }
+
+  private saveGrade(mark: ReadingSpot): Promise<boolean> {
+    const key = spotKey(mark)
+    return this.saveSpots(this.spots.map((spot: ReadingSpot) => spotKey(spot) === key ? mark : spot))
+  }
+
+  private practice(onlyDue: boolean): void {
+    this.today = reviewDay()
+    this.practiceQueue = onlyDue ? dueSpots(this.spots, this.today) : this.spots.slice()
   }
 
   onBackPress(): boolean {
     if (this.busy) return true
     if (this.showingNotes) this.showingNotes = false
     else if (this.start) this.start = undefined
-    else if (this.practicing) this.practicing = false
+    else if (this.practiceQueue.length) {
+      this.practiceQueue = []
+      this.today = reviewDay()
+    }
     else if (this.showingSpots) this.showingSpots = false
-    else if (this.chapterIndex >= 0) this.chapterIndex = -1
+    else if (this.chapterIndex >= 0) {
+      this.onlyNotes = false
+      this.chapterIndex = -1
+    }
     else if (this.book) this.book = undefined
     else return false
     return true
@@ -194,7 +243,10 @@ struct Index {
   private contents(book: Book) {
     this.header(book.name, book.chapters.length + ' 话  ·  ' + book.pageCount + ' 页')
     Button('我的书签  ·  ' + this.spots.length).fontColor('#FFD180').backgroundColor('#302B24')
-      .width('100%').height(42).fontSize(15).onClick(() => { this.showingSpots = true })
+      .width('100%').height(42).fontSize(15).onClick(() => {
+        this.today = reviewDay()
+        this.showingSpots = true
+      })
     if (this.bookmark) {
       Button('继续阅读  ·  ' + book.chapters[this.bookmark.chapter].title + '  ·  第 ' +
         (this.bookmark.page + 1) + ' 页')
@@ -244,16 +296,23 @@ struct Index {
                     .fontSize(16).fontColor('#E8ECF3').fontWeight(FontWeight.Medium)
                   Text(spot.language ? langName(spot.language) : spot.stacked ? '上下对照' : '并排对照')
                     .fontSize(13).fontColor('#9AA6B8')
+                  Text(dueLabel(spot, this.today)).fontSize(13)
+                    .fontColor((spot.due ?? 0) <= this.today ? '#FFD180' : '#9AA6B8')
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
               }.layoutWeight(1).onClick(() => { this.start = spot; this.save(spot) })
               Button('移除').fontSize(13).backgroundColor('#30252B').fontColor('#EBA1A1').height(36)
                 .onClick(() => { this.toggle(spot) })
             }.width('100%').padding(12).borderRadius(14).backgroundColor('#171B23')
           }
-        }, (spot: ReadingSpot) => spotKey(spot))
+        }, (spot: ReadingSpot) => spotKey(spot) + '/' + (spot.due ?? 0))
       }.width('100%').layoutWeight(1)
-      Button('看图复习').width('100%').height(48).fontColor('#0E1116').backgroundColor('#7AA2FF')
-        .onClick(() => { this.practicing = true })
+      Row({ space: 10 }) {
+        Button('复习全部').layoutWeight(1).height(48).fontSize(15)
+          .fontColor('#AFC7FF').backgroundColor('#22304F').onClick(() => { this.practice(false) })
+        Button('复习到期项 · ' + dueSpots(this.spots, this.today).length)
+          .layoutWeight(1.4).height(48).fontSize(15).fontColor('#0E1116').backgroundColor('#7AA2FF')
+          .enabled(dueSpots(this.spots, this.today).length > 0).onClick(() => { this.practice(true) })
+      }.width('100%')
     }
   }
 
@@ -268,25 +327,86 @@ struct Index {
     }.width(width).aspectRatio(0.71).borderRadius(9).backgroundColor('#1F2530').clip(true)
   }
 
+  private async changeLayout(layout: string): Promise<void> {
+    this.pageLayout = layout
+    try {
+      this.progress?.putSync('pageLayout', layout)
+      await this.progress?.flush()
+    } catch {
+      this.error = '选页布局仅在本次使用时有效。'
+    }
+  }
+
+  private openPage(index: number): void {
+    const mark: ReadingSpot = { chapter: this.chapterIndex, page: index, panel: -1, language: '', stacked: false }
+    this.start = mark
+    this.save(mark)
+  }
+
+  @Builder
+  private layoutButton(layout: string, label: string) {
+    Button(label).fontSize(14).height(42).layoutWeight(1).padding({ left: 4, right: 4 })
+      .fontColor(this.pageLayout === layout ? '#0E1116' : '#AFC7FF')
+      .backgroundColor(this.pageLayout === layout ? '#7AA2FF' : '#22304F')
+      .accessibilityText(label + (this.pageLayout === layout ? '，已选中' : ''))
+      .onClick(() => { this.changeLayout(layout) })
+  }
+
+  @Builder
+  private pageControls(noteCount: number) {
+    Row({ space: 6 }) {
+      this.layoutButton('grid', '网格')
+      this.layoutButton('compact', '紧凑')
+      this.layoutButton('list', '列表')
+      if (noteCount > 0) {
+        Button('笔记 ' + noteCount).height(42).layoutWeight(1.4).fontSize(14).padding({ left: 4, right: 4 })
+          .fontColor(this.onlyNotes ? '#0E1116' : '#FFD180').backgroundColor(this.onlyNotes ? '#FFD180' : '#302B24')
+          .accessibilityText(this.onlyNotes ? '显示全部页面' : '只看有笔记的 ' + noteCount + ' 页')
+          .onClick(() => { this.onlyNotes = !this.onlyNotes })
+      }
+    }.width('100%')
+  }
+
   @Builder
   private pages(chapter: Chapter) {
     this.header(chapter.title, chapter.volume + '  ·  ' + chapter.pages.length + ' 页')
-    Grid() {
-      ForEach(chapter.pages, (page: Page, index: number) => {
-        GridItem() {
-          Column({ space: 6 }) {
-            this.thumbnail(page, '100%')
-            Text((index + 1) + (page.notes.length ? '  ·  笔记' : ''))
-              .fontSize(12).fontColor(page.notes.length ? '#AFC7FF' : '#9AA6B8')
-          }.width('100%').onClick(() => {
-            const mark: ReadingSpot = { chapter: this.chapterIndex, page: index, panel: -1, language: '', stacked: false }
-            this.start = mark
-            this.save(mark)
-          })
-        }
-      }, (page: Page) => page.index.toString())
-    }.columnsTemplate('repeat(auto-fit, 92vp)').columnsGap(10).rowsGap(16)
-      .width('100%').layoutWeight(1)
+    this.pageControls(pagePositions(chapter, true).length)
+    if (this.pageLayout === 'list') {
+      List({ space: 8 }) {
+        ForEach(pagePositions(chapter, this.onlyNotes), (index: number) => {
+          ListItem() {
+            Row({ space: 12 }) {
+              this.thumbnail(chapter.pages[index], 52)
+              Column({ space: 6 }) {
+                Text('第 ' + (index + 1) + ' 页').fontSize(16).fontColor('#E8ECF3')
+                Text(pageLanguages(chapter, index)).fontSize(13).fontColor('#9AA6B8')
+                  .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+              if (chapter.pages[index].notes.length) {
+                Text('笔记 ' + chapter.pages[index].notes.length).fontSize(13).fontColor('#AFC7FF')
+              }
+            }.width('100%').padding(10).backgroundColor('#171B23').borderRadius(12)
+              .accessibilityGroup(true).onClick(() => { this.openPage(index) })
+          }
+        }, (index: number) => index.toString())
+      }.width('100%').layoutWeight(1)
+    } else {
+      Grid() {
+        ForEach(pagePositions(chapter, this.onlyNotes), (index: number) => {
+          GridItem() {
+            Column({ space: 6 }) {
+              this.thumbnail(chapter.pages[index], '100%')
+              Text((index + 1) + (chapter.pages[index].notes.length ? ' · 笔记' : ''))
+                .fontSize(12).fontColor(chapter.pages[index].notes.length ? '#AFC7FF' : '#9AA6B8')
+            }.width('100%').accessibilityGroup(true)
+              .accessibilityText('第 ' + (index + 1) + ' 页' + (chapter.pages[index].notes.length ? '，有笔记' : ''))
+              .onClick(() => { this.openPage(index) })
+          }
+        }, (index: number) => index.toString())
+      }.columnsTemplate('repeat(' + pageColumns(this.gridWidth, this.pageLayout === 'compact') + ', 1fr)')
+        .columnsGap(8).rowsGap(12).width('100%').layoutWeight(1)
+        .onAreaChange((_old, area) => { this.gridWidth = Number(area.width) })
+    }
   }
 
   build() {
@@ -301,8 +421,13 @@ struct Index {
           onProgress: (mark: ReadingSpot) => { this.save(mark) },
           onToggle: (mark: ReadingSpot) => { this.toggle(mark) }
         })
-      } else if (this.book && this.practicing) {
-        Practice({ book: this.book, spots: this.spots, onExit: () => { this.practicing = false } })
+      } else if (this.book && this.practiceQueue.length) {
+        Practice({
+          book: this.book,
+          spots: this.practiceQueue,
+          onGrade: (mark: ReadingSpot) => this.saveGrade(mark),
+          onExit: () => { this.onBackPress() }
+        })
       } else {
         Column({ space: 14 }) {
           if (this.error) {
