@@ -39,6 +39,7 @@ export type ProjectManifest = {
   createdAt?: string;
   updatedAt?: string;
   appVersion?: string;
+  notes?: { text?: string; pages?: number; noteCount?: number; annotationCount?: number };
   language?: { volumes?: Record<string, Record<string, string>>; resolved?: Record<string, Record<string, string>> };
   inventory: { volumes: ManifestInventoryVolume[]; images: ManifestImage[]; pageCount?: number };
 };

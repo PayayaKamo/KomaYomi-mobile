@@ -6,6 +6,7 @@ import { getSetting } from '../lib/db';
 import { fileUri } from '../lib/files';
 import { resolveReadingProgress, type ReadingProgress } from '../lib/readingProgress';
 import { langShort } from '../shared/types';
+import { ExportProject } from '../components/ExportProject';
 import {
   Badge,
   Banner,
@@ -53,11 +54,14 @@ export function LibraryScreen({
           </>
         }
       />
-      {readOnly ? <Banner text={t('mode.readOnlyHint')} /> : null}
-      {project.warnings.length ? <Banner text={project.warnings.join('\n')} /> : null}
       <ScrollView contentContainerStyle={styles.content}>
+        {readOnly ? <Banner text={t('mode.readOnlyHint')} /> : null}
+        {project.warnings.length ? <Banner text={project.warnings.join('\n')} /> : null}
         <ResumeCard key={project.id} project={project} onResume={onResume} />
-        <Button variant="secondary" label={t('marks.title')} onPress={onBookmarks} />
+        <View style={styles.actions}>
+          <View style={styles.action}><Button variant="secondary" label={t('marks.title')} onPress={onBookmarks} /></View>
+          <View style={styles.action}><ExportProject key={project.id} project={project} /></View>
+        </View>
         {project.library.volumes.map((volume) => (
           <View key={volume.id} style={styles.volume}>
             <Text style={styles.volumeTitle}>{volume.title}</Text>
@@ -149,6 +153,8 @@ function ChapterRow({ chapter, onPress }: { chapter: ChapterEntry; onPress: () =
 }
 
 const styles = StyleSheet.create({
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  action: { flexGrow: 1, flexBasis: 182 },
   content: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
   resume: {
     flexDirection: 'row',

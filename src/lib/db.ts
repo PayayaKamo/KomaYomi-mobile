@@ -200,6 +200,28 @@ export async function getPageDocs(projectId: string, volume: string, chapter: st
   return out;
 }
 
+/** Snapshot all saved pages, including hidden pages and legacy notes, in one SQLite read. */
+export async function getExportPages(project: StoredProject): Promise<PageDoc[]> {
+  const result = await getDb().execute(
+    `WITH saved AS (
+       SELECT project_id, volume, chapter, page_index FROM pages WHERE project_id = ?
+       UNION
+       SELECT project_id, volume, chapter, page_index FROM notes WHERE project_id = ? AND text != ''
+     )
+     SELECT saved.*, d.doc_json, n.text, n.updated_at FROM saved
+     LEFT JOIN pages d USING (project_id, volume, chapter, page_index)
+     LEFT JOIN notes n USING (project_id, volume, chapter, page_index)
+     ORDER BY saved.volume, saved.chapter, saved.page_index`,
+    [project.id, project.id],
+  );
+  type ExportRow = NoteRow & { volume: string; chapter: string; page_index: number };
+  return (result.rows as unknown as ExportRow[]).map(row => {
+    const { volume, chapter, page_index: pageIndex } = row;
+    const direction = project.library.volumes.find(item => item.id === volume)?.defaultDirection ?? 'rtl';
+    return readNotePage({ volume, chapter, pageIndex }, direction, row);
+  });
+}
+
 export async function getNotePage(
   projectId: string,
   volume: string,

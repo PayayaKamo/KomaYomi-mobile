@@ -4,6 +4,7 @@ import {
   getSetting,
   setSetting,
   getAnnotatedPages,
+  getExportPages,
   getNotePage,
   getPageDocs,
   initDatabase,
@@ -49,6 +50,17 @@ sqliteSuite('SQLite project notes', () => {
     `);
   });
   afterEach(() => mockDb.close());
+
+  it('exports the current project and legacy notes without changing the database', async () => {
+    const project = { id: 'p', library: { volumes: [] } };
+    await expect(getExportPages(project)).rejects.toThrow();
+    mockDb.exec("DELETE FROM pages WHERE page_index = 2");
+    mockDb.exec("INSERT INTO notes VALUES ('other','v','ch',0,'other','2025')");
+    const docs = await getExportPages(project);
+    expect(docs.map(d => d.notes[0].text)).toEqual(['old markdown', 'Hello']);
+    expect(await getExportPages({ ...project, id: 'other' })).toHaveLength(1);
+    expect(mockDb.prepare('SELECT COUNT(*) AS n FROM notes').get().n).toBe(2);
+  });
 
   it('persists local review progress separately and removes only the deleted project’s settings', async () => {
     const page = createBookmark({ volumeId: 'v', chapterId: 'ch', pageIndex: 1, view: 'compare' });
