@@ -42,7 +42,7 @@ const en = {
   'export.reference': 'References',
   'export.images': 'Save images, pages, panels and notes in a new .mnproj file.',
   'export.paths': 'Save pages, panels and notes in a smaller .mnproj. To view the artwork, select the original image folder when opening it.',
-  'export.local': 'Use a new filename. Bookmarks, reviews, desktop templates and edit history are excluded.',
+  'export.local': 'Use a new filename. Reading position, bookmarks, reviews, desktop templates and edit history are excluded.',
   'export.save': 'Save a copy…',
   'export.choose': 'Choose where to save…',
   'export.progress': 'Packing {done} / {total}',
@@ -171,7 +171,7 @@ const en = {
   'notes.saved': 'Saved',
   'notes.unsaved': 'Unsaved changes',
   'notes.hint':
-    'Notes are stored in the local database and stay on this device.',
+    'Notes are saved on this device. To take them with you, save your note and choose “Export a copy” in the chapter list.',
   'notes.empty': 'No notes here yet.',
   'notes.preview': 'Preview',
   'notes.edit': 'Edit',

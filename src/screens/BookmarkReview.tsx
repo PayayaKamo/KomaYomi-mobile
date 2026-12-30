@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useBookmarks } from '../components/Bookmarks';
+import { AppModal } from '../components/AppModal';
 import { CompareImage } from '../components/ComparePage';
 import { Button, Chip, EmptyState, Header, Screen } from '../components/ui';
 import { t } from '../i18n';
@@ -64,7 +65,7 @@ export function BookmarkReview({
     setIndex(index + 1);
   };
 
-  return (
+  const content = (
     <Screen>
       <Header
         title={t('marks.review')}
@@ -117,6 +118,11 @@ export function BookmarkReview({
         </ScrollView>
       )}
     </Screen>
+  );
+  return (
+    <AppModal visible animationType="slide" onRequestClose={onBack}>
+      {content}
+    </AppModal>
   );
 }
 

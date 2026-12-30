@@ -10,7 +10,6 @@ import {
   View,
 } from 'react-native';
 import { confirmRemoval, useBookmarks } from '../components/Bookmarks';
-import { AppModal } from '../components/AppModal';
 import { Badge, Button, EmptyState, Header, Screen } from '../components/ui';
 import { formatDate, t } from '../i18n';
 import {
@@ -210,17 +209,7 @@ export function BookmarksScreen({
         )}
       </View>
       {round && (
-        <AppModal
-          visible
-          animationType="slide"
-          onRequestClose={() => setRound(null)}
-        >
-          <BookmarkReview
-            project={project}
-            queue={round}
-            onBack={() => setRound(null)}
-          />
-        </AppModal>
+        <BookmarkReview project={project} queue={round} onBack={() => setRound(null)} />
       )}
     </Screen>
   );
