@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '../i18n';
 import { ArchiveError, type ExportMode } from '../lib/projectArchive';
 import { exportProjectCopy } from '../lib/projectExport';
 import { colors, radius, spacing } from '../theme';
 import type { StoredProject } from '../types/project';
+import { AppModal } from './AppModal';
 import { Button, Segmented } from './ui';
 
 export function ExportProject({ project }: { project: StoredProject }) {
@@ -62,8 +64,11 @@ export function ExportProject({ project }: { project: StoredProject }) {
         setError('');
         setVisible(true);
       }} />
-      <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
-        <View style={styles.overlay}>
+      <AppModal visible={visible} transparent animationType="fade" onRequestClose={close}>
+        <SafeAreaView
+          style={styles.overlay}
+          edges={{ top: 'maximum', bottom: 'maximum', left: 'maximum', right: 'maximum' }}
+        >
           <View style={styles.card}>
             <ScrollView contentContainerStyle={styles.content}>
               <Text style={styles.title}>{t('export.title')}</Text>
@@ -87,8 +92,8 @@ export function ExportProject({ project }: { project: StoredProject }) {
               <Button label={t('common.cancel')} variant="ghost" onPress={close} />
             </ScrollView>
           </View>
-        </View>
-      </Modal>
+        </SafeAreaView>
+      </AppModal>
     </>
   );
 }

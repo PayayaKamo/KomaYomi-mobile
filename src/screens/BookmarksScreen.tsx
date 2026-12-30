@@ -4,13 +4,13 @@ import {
   AppState,
   FlatList,
   Image,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { confirmRemoval, useBookmarks } from '../components/Bookmarks';
+import { AppModal } from '../components/AppModal';
 import { Badge, Button, EmptyState, Header, Screen } from '../components/ui';
 import { formatDate, t } from '../i18n';
 import {
@@ -210,7 +210,7 @@ export function BookmarksScreen({
         )}
       </View>
       {round && (
-        <Modal
+        <AppModal
           visible
           animationType="slide"
           onRequestClose={() => setRound(null)}
@@ -220,7 +220,7 @@ export function BookmarksScreen({
             queue={round}
             onBack={() => setRound(null)}
           />
-        </Modal>
+        </AppModal>
       )}
     </Screen>
   );

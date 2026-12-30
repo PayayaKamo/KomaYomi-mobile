@@ -12,6 +12,9 @@ All notable changes to KomaYomi Mobile are documented here. The version comes fr
 - HarmonyOS NEXT adds stacked comparison and restores the selected layout and language.
 - Android and iOS can export a new packaged or reference `.mnproj` with saved notes, pins
   and tags. Packaged copies stream image data in chunks and refuse to omit missing images.
+- iPhone now supports landscape reading in both directions. The export, notes, review and
+  settings dialogs follow rotation and keep controls accessible on short screens.
+- Android and iOS use the KomaYomi launcher name and panel icon.
 
 ## [0.3.0] - 2026-12-29
 

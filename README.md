@@ -110,6 +110,9 @@ cd ios && pod install && cd ..
 npm run ios
 ```
 
+The iPhone layout supports portrait and both landscape orientations. On iPad it also supports
+upside-down portrait. Reading settings, review, notes and export follow the device orientation.
+
 Open `ios/KomaYomiMobile.xcworkspace` in Xcode if you prefer to build from the IDE. A physical
 iPhone needs an Apple development team for signing. The iOS simulator workflow builds a Release
 app and checks that the empty library opens on both iPhone and iPad.

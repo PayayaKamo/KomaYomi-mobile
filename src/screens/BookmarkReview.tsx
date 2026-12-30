@@ -89,7 +89,7 @@ export function BookmarkReview({
           onLang={setLang}
         />
       ) : (
-        <View style={styles.done}>
+        <ScrollView contentContainerStyle={styles.done}>
           <EmptyState
             title={t('marks.done')}
             hint={t('marks.score', {
@@ -114,7 +114,7 @@ export function BookmarkReview({
             label={t('common.close')}
             onPress={onBack}
           />
-        </View>
+        </ScrollView>
       )}
     </Screen>
   );
@@ -159,7 +159,7 @@ function ReviewCard({
   const content = doc && reviewContent(mark, doc);
   if (failed || (doc && !content)) {
     return (
-      <View style={styles.done}>
+      <ScrollView contentContainerStyle={styles.done}>
         <EmptyState
           title={t(failed ? 'notes.loadError' : 'notes.missingPanel')}
           hint={title}
@@ -178,7 +178,7 @@ function ReviewCard({
           variant="secondary"
           onPress={() => onGrade(null)}
         />
-      </View>
+      </ScrollView>
     );
   }
   if (!doc || !content) return <EmptyState title={t('common.loading')} />;
@@ -325,7 +325,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   done: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: 'center',
     padding: spacing.lg,
     gap: spacing.sm,

@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,9 +10,11 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { PageDoc, StoredProject } from '../types/project';
 import { t } from '../i18n';
 import { getPageDocs } from '../lib/db';
+import { AppModal } from '../components/AppModal';
 import { ComparePage } from '../components/ComparePage';
 import { OriginalPage } from '../components/OriginalPage';
 import { ZoomPanView } from '../components/ZoomPanView';
@@ -264,11 +265,12 @@ export function ReaderScreen({
         style={styles.pagerWrap}
         onLayout={event => {
           const { width, height } = event.nativeEvent.layout;
-          if (
-            Math.abs(width - area.width) > 1 ||
-            Math.abs(height - area.height) > 1
-          )
+          const resized = Math.abs(width - area.width) > 1;
+          if (resized || Math.abs(height - area.height) > 1) {
+            // A new pager starts at 1x after rotation. Let swipes turn pages again.
+            if (resized) setZoomed(false);
             setArea({ width, height });
+          }
         }}
       >
         {area.width > 0 && area.height > 0 ? (
@@ -410,7 +412,7 @@ export function ReaderScreen({
         </View>
       ) : null}
 
-      <Modal
+      <AppModal
         visible={settingsVisible}
         transparent
         animationType="slide"
@@ -423,7 +425,7 @@ export function ReaderScreen({
             onPress={() => setSettingsVisible(false)}
             accessibilityLabel={t('common.close')}
           />
-          <View style={styles.settingsSheet}>
+          <SafeAreaView style={styles.settingsSheet} edges={['left', 'right', 'bottom']}>
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>{t('reader.settings')}</Text>
               <Pressable
@@ -438,7 +440,6 @@ export function ReaderScreen({
             <ScrollView
               style={styles.sheetScroll}
               contentContainerStyle={styles.sheetContent}
-              showsVerticalScrollIndicator={false}
             >
               <Button
                 variant="secondary"
@@ -533,28 +534,27 @@ export function ReaderScreen({
                   onToggle={() => onModeChange(readOnly ? 'edit' : 'read')}
                 />
               </View>
+              <View style={styles.sheetFooter}>
+                <Text style={styles.gestureHint}>{t('reader.chromeHint')}</Text>
+                <Text style={styles.gestureHint}>
+                  {view === 'original'
+                    ? t('reader.originalHint')
+                    : scope === 'panel'
+                      ? t('reader.panelHint')
+                      : t('reader.zoomHint')}
+                </Text>
+                <Button
+                  label={t('reader.hideControls')}
+                  onPress={() => {
+                    setSettingsVisible(false);
+                    setChromeVisible(false);
+                  }}
+                />
+              </View>
             </ScrollView>
-
-            <View style={styles.sheetFooter}>
-              <Text style={styles.gestureHint}>{t('reader.chromeHint')}</Text>
-              <Text style={styles.gestureHint}>
-                {view === 'original'
-                  ? t('reader.originalHint')
-                  : scope === 'panel'
-                    ? t('reader.panelHint')
-                    : t('reader.zoomHint')}
-              </Text>
-              <Button
-                label={t('reader.hideControls')}
-                onPress={() => {
-                  setSettingsVisible(false);
-                  setChromeVisible(false);
-                }}
-              />
-            </View>
-          </View>
+          </SafeAreaView>
         </View>
-      </Modal>
+      </AppModal>
     </Screen>
   );
 }
@@ -654,9 +654,7 @@ const styles = StyleSheet.create({
   langs: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   sheetFooter: {
     gap: spacing.xs,
-    paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
-    paddingBottom: spacing.xl,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },

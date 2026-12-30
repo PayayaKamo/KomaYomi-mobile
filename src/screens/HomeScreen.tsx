@@ -291,6 +291,7 @@ const styles = StyleSheet.create({
   hero: { paddingTop: spacing.lg, paddingBottom: spacing.md, gap: spacing.xs },
   heroTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,

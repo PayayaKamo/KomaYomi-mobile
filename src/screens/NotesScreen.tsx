@@ -4,7 +4,6 @@ import {
   FlatList,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -26,6 +25,7 @@ import {
   searchNotes,
   type NoteDraft,
 } from '../lib/notes';
+import { AppModal } from '../components/AppModal';
 import { Banner, Button, Chip, EmptyState, Header, ModeButton, Screen } from '../components/ui';
 import { AnchorPicker } from '../components/AnchorPicker';
 import { colors, radius, spacing } from '../theme';
@@ -329,7 +329,7 @@ function NoteEditor({
     ]);
   };
   return (
-    <Modal visible animationType="slide" onRequestClose={close}>
+    <AppModal visible animationType="slide" onRequestClose={close}>
       <Screen>
         <Header
           title={initial.id ? t('notes.edit') : t('notes.add')}
@@ -402,7 +402,7 @@ function NoteEditor({
           </ScrollView>
         </KeyboardAvoidingView>
       </Screen>
-    </Modal>
+    </AppModal>
   );
 }
 
